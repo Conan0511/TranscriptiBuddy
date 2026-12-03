@@ -1,0 +1,18 @@
+# Python
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Runtime data (uploaded/recorded media, SQLite DB, downloaded models)
+data/
+
+# OS / Editor
+.DS_Store
+*.swp
+.env
