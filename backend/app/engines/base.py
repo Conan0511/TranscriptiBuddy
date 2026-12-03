@@ -1,6 +1,8 @@
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
+
+ProgressCallback = Callable[[float], None]
 
 
 @dataclass(frozen=True)
@@ -41,5 +43,8 @@ class TranscriptionResult:
 
 class Transcriber(Protocol):
     def transcribe(
-        self, wav_path: Path, language: str | None = None
+        self,
+        wav_path: Path,
+        language: str | None = None,
+        on_progress: ProgressCallback | None = None,
     ) -> TranscriptionResult: ...

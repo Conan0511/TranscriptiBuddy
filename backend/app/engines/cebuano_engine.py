@@ -8,7 +8,7 @@ import onnxruntime as ort
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from huggingface_hub import hf_hub_download
 
-from app.engines.base import Segment, TranscriptionResult
+from app.engines.base import ProgressCallback, Segment, TranscriptionResult
 from app.engines.lexicon import CebEnLexicon
 from app.engines.lexicon_ctc import decode_ctc_with_lexicon
 from app.media import load_wav_float32
@@ -185,7 +185,10 @@ class CebuanoEngine:
         return spans
 
     def transcribe(
-        self, wav_path: Path, language: str | None = "ceb"
+        self,
+        wav_path: Path,
+        language: str | None = "ceb",
+        on_progress: ProgressCallback | None = None,
     ) -> TranscriptionResult:
         session, input_name, tokens, allowed_mask, lexicon = self._ensure_loaded()
         audio = load_wav_float32(wav_path)
@@ -203,29 +206,38 @@ class CebuanoEngine:
             audio, vad_options=vad_opts, sampling_rate=SAMPLE_RATE
         )
 
-        segments: list[Segment] = []
+        chunks: list[tuple[int, int]] = []
         for span in speech_spans:
             for s_idx, e_idx in self._split_long_span(
                 int(span["start"]), int(span["end"])
             ):
-                if e_idx - s_idx < MIN_CHUNK_SAMPLES:
-                    continue
-                text = self._decode_chunk(
-                    audio[s_idx:e_idx],
-                    session,
-                    input_name,
-                    tokens,
-                    allowed_mask,
-                    lexicon,
-                )
-                if text:
-                    segments.append(
-                        Segment(
-                            start=round(s_idx / SAMPLE_RATE, 2),
-                            end=round(e_idx / SAMPLE_RATE, 2),
-                            text=text,
-                        )
+                if e_idx - s_idx >= MIN_CHUNK_SAMPLES:
+                    chunks.append((s_idx, e_idx))
+
+        segments: list[Segment] = []
+        total_chunks = max(1, len(chunks))
+        for idx, (s_idx, e_idx) in enumerate(chunks, 1):
+            text = self._decode_chunk(
+                audio[s_idx:e_idx],
+                session,
+                input_name,
+                tokens,
+                allowed_mask,
+                lexicon,
+            )
+            if text:
+                segments.append(
+                    Segment(
+                        start=round(s_idx / SAMPLE_RATE, 2),
+                        end=round(e_idx / SAMPLE_RATE, 2),
+                        text=text,
                     )
+                )
+            if on_progress:
+                on_progress(min(99.0, (idx / total_chunks) * 100.0))
+
+        if on_progress:
+            on_progress(100.0)
 
         elapsed = time.perf_counter() - t0
         return TranscriptionResult(

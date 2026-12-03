@@ -1,3 +1,4 @@
+import mimetypes
 import subprocess
 import wave
 from pathlib import Path
@@ -7,6 +8,25 @@ import numpy as np
 
 class MediaProcessingError(RuntimeError):
     """Raised when FFmpeg cannot decode or normalize an uploaded media file."""
+
+
+_VIDEO_EXTS = {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v", ".ogv"}
+
+
+def detect_media_kind(filename: str, content_type: str | None) -> tuple[str, str]:
+    """Return (media_kind, mime_type) where media_kind is 'video' or 'audio'."""
+    mime = (content_type or "").split(";")[0].strip().lower()
+    if not mime or mime == "application/octet-stream":
+        guessed, _ = mimetypes.guess_type(filename)
+        mime = (guessed or "audio/mpeg").lower()
+
+    ext = Path(filename).suffix.lower()
+    if mime.startswith("video/") or ext in _VIDEO_EXTS:
+        # WebM can be audio-only (recorded via MediaRecorder) when content-type says audio/webm.
+        if mime.startswith("audio/"):
+            return "audio", mime
+        return "video", mime
+    return "audio", mime
 
 
 def load_wav_float32(wav_path: Path) -> np.ndarray:
@@ -19,7 +39,9 @@ def load_wav_float32(wav_path: Path) -> np.ndarray:
 
 
 def convert_to_wav_16k_mono(input_path: Path, output_wav_path: Path) -> float:
-    """Extract audio from any audio/video file to 16 kHz mono PCM WAV and return duration in seconds."""
+    """Extract speech-cleaned audio from any audio/video file to 16 kHz mono PCM WAV
+    and return duration in seconds.
+    """
     cmd = [
         "ffmpeg",
         "-y",
@@ -29,6 +51,8 @@ def convert_to_wav_16k_mono(input_path: Path, output_wav_path: Path) -> float:
         "-i",
         str(input_path),
         "-vn",
+        "-af",
+        "highpass=f=80",
         "-ac",
         "1",
         "-ar",

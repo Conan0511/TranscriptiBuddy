@@ -1,16 +1,15 @@
 # TranscriptiBuddy
 
-Local, private audio & video transcription web app built in small working stages.
+Local, private audio & video transcription web app for **English**, **Filipino / Tagalog**, and **Cebuano / Bisaya**, built to run completely offline on a CPU-only laptop.
 
-## Current Status: Stage 2 (English, Filipino & Cebuano Engines + Language Picker)
-- Upload any audio or video file (`ffmpeg` normalizes it to 16 kHz mono WAV).
-- **Auto / English / Filipino (Tagalog)**: Transcribes locally on CPU with [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`, `small` INT8 + Silero VAD).
-- **Cebuano / Bisaya (`ceb`)**: Transcribes locally on CPU with Meta's `omniASR_CTC_1B_v2` (from [`facebookresearch/omnilingual-asr`](https://github.com/facebookresearch/omnilingual-asr), Apache-2.0) via its INT8 ONNX export ([`OpenVoiceOS/omnilingual-asr-ctc-1b-onnx`](https://huggingface.co/OpenVoiceOS/omnilingual-asr-ctc-1b-onnx), 1.0 GB), chunked into timestamped segments via Silero VAD and decoded with a **Cebuano + English lexicon-guided CTC prefix beam search** (~65k unigrams, ~64k Cebuano bigrams).
-- Displays language, speed stats, and timestamped segments.
-
-Upcoming stages:
-- **Stage 3**: SQLite persistence, single-worker background job queue with live progress, and in-browser recording.
-- **Stage 4**: Timestamp-synced media player, inline segment editing, and transcript download.
+## Features
+- **Upload or Record**: Upload any audio/video file or record audio/video directly in the browser (`MediaRecorder`).
+- **Multi-Engine Language Support**:
+  - **Cebuano / Bisaya (High Accuracy)**: [`BuzzASR/cebuano`](https://huggingface.co/BuzzASR/cebuano) (MIT, EMNLP 2026 — `whisper-large-v3` fine-tuned for Cebuano, converted to CTranslate2 INT8) with Silero VAD timestamp chunking.
+  - **Cebuano / Bisaya (Fast)**: Meta's `omniASR_CTC_1B_v2` (Apache-2.0, via [`OpenVoiceOS/omnilingual-asr-ctc-1b-onnx`](https://huggingface.co/OpenVoiceOS/omnilingual-asr-ctc-1b-onnx)) with Silero VAD chunking and a 65k-word Cebuano + English lexicon CTC beam search.
+  - **English / Filipino (Tagalog) / Auto**: [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`, `small` INT8 + Silero VAD).
+- **Background Job Queue & Persistence**: Single-worker SQLite-backed queue with live `%` progress tracking so 5–60 minute files never time out.
+- **Synced Player, Inline Editing & Download**: Click any timestamp to jump playback, click any segment to edit and save to SQLite, and download as plain `.txt` (with or without timestamps).
 
 ## Prerequisites
 - Python 3.10+ (tested on Python 3.14.4)
@@ -20,12 +19,15 @@ Upcoming stages:
 ## Install
 
 ```bash
-# Backend (pinned dependencies)
+# 1. Backend (pinned dependencies)
 python3 -m venv backend/.venv
 backend/.venv/bin/pip install -r backend/requirements.txt
 
-# Frontend (pinned dependencies)
+# 2. Frontend (pinned dependencies)
 cd frontend && npm ci && npm run build && cd ..
+
+# 3. One-time high-accuracy Cebuano model setup (converts BuzzASR/cebuano to CTranslate2 INT8)
+bash backend/scripts/convert_buzzasr_cebuano.sh
 ```
 
 ## Run
@@ -51,30 +53,33 @@ Optional environment variables:
 - `WHISPER_MODEL` (default: `small`; alternatives: `base`, `medium`)
 - `WHISPER_COMPUTE_TYPE` (default: `int8`)
 - `WHISPER_CPU_THREADS` (default: CPU thread count)
+- `BUZZASR_CEBUANO_DIR` (default: `data/models/buzzasr-cebuano-ct2`)
 - `OMNILINGUAL_REPO` (default: `OpenVoiceOS/omnilingual-asr-ctc-1b-onnx`; faster alternative: `OpenVoiceOS/omnilingual-asr-ctc-300m-onnx`)
 - `OMNILINGUAL_QUANT` (default: `int8`; alternative: `fp32`)
 
-## Test Stage 2
+## Test via API
 
 ```bash
-# 1. Check health & engines
+# 1. Health & engines
 curl -s http://127.0.0.1:8001/api/health
 
-# 2. Transcribe Cebuano / Bisaya audio or video
-curl -s -X POST http://127.0.0.1:8001/api/transcribe \
-  -F "language=ceb" \
-  -F "file=@/path/to/cebuano_sample.mp3"
+# 2. Enqueue a transcription job (ceb_accurate, ceb_fast, auto, en, tl)
+curl -s -X POST http://127.0.0.1:8001/api/jobs \
+  -F "language=ceb_accurate" \
+  -F "file=@/path/to/sample.mp3"
 
-# 3. Transcribe English or Filipino / Tagalog
-curl -s -X POST http://127.0.0.1:8001/api/transcribe \
-  -F "language=tl" \
-  -F "file=@/path/to/tagalog_sample.mp3"
+# 3. Poll status & segments
+curl -s http://127.0.0.1:8001/api/jobs/<JOB_ID>
+
+# 4. Download transcript (.txt with timestamps)
+curl -s "http://127.0.0.1:8001/api/jobs/<JOB_ID>/download?timestamps=true"
 ```
 
 ## Third-Party Dependencies & Licenses
 - [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`) — MIT License
 - Official Whisper CTranslate2 model weights (`Systran/faster-whisper-*`) — MIT License
 - Silero VAD (bundled with `faster-whisper`) — MIT License
+- [`BuzzASR/cebuano`](https://huggingface.co/BuzzASR/cebuano) (EMNLP 2026, fine-tuned from `openai/whisper-large-v3`) — MIT License
 - Meta Platforms, Inc. — [`facebookresearch/omnilingual-asr`](https://github.com/facebookresearch/omnilingual-asr) (`omniASR_CTC_1B_v2`), ONNX conversion redistributed via [`OpenVoiceOS/omnilingual-asr-ctc-1b-onnx`](https://huggingface.co/OpenVoiceOS/omnilingual-asr-ctc-1b-onnx) — Apache-2.0 License
 - Cebuano + English Lexicon Sources: [`jfernandez/cebuano-filipino-sentences`](https://huggingface.co/datasets/jfernandez/cebuano-filipino-sentences) (`CC0-1.0` Public Domain) and [`hermitdave/FrequencyWords`](https://github.com/hermitdave/FrequencyWords) `en_50k.txt` (MIT License)
 - No upstream repository source code is copied into this repository; all runtime engines are installed as pinned dependencies.

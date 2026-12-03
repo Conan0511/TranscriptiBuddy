@@ -6,7 +6,7 @@ from pathlib import Path
 import onnxruntime as ort
 from faster_whisper import WhisperModel
 
-from app.engines.base import Segment, TranscriptionResult
+from app.engines.base import ProgressCallback, Segment, TranscriptionResult
 from app.media import load_wav_float32
 
 # Proactively disable ONNX Runtime telemetry (see faster-whisper #1722).
@@ -49,10 +49,14 @@ class WhisperEngine:
         return self._model
 
     def transcribe(
-        self, wav_path: Path, language: str | None = None
+        self,
+        wav_path: Path,
+        language: str | None = None,
+        on_progress: ProgressCallback | None = None,
     ) -> TranscriptionResult:
         model = self._get_model()
         audio = load_wav_float32(wav_path)
+        duration = len(audio) / 16000.0
         t0 = time.perf_counter()
 
         segments_iter, info = model.transcribe(
@@ -64,6 +68,7 @@ class WhisperEngine:
             condition_on_previous_text=True,
         )
 
+        total_dur = float(info.duration or duration or 0.0)
         segments: list[Segment] = []
         for seg in segments_iter:
             text = seg.text.strip()
@@ -75,12 +80,17 @@ class WhisperEngine:
                         text=text,
                     )
                 )
+            if on_progress and total_dur > 0:
+                on_progress(min(99.0, (float(seg.end) / total_dur) * 100.0))
+
+        if on_progress:
+            on_progress(100.0)
 
         elapsed = time.perf_counter() - t0
         return TranscriptionResult(
             language=info.language or (language or "unknown"),
             language_probability=float(info.language_probability or 0.0),
-            duration_seconds=float(info.duration or 0.0),
+            duration_seconds=total_dur,
             processing_seconds=elapsed,
             model=f"faster-whisper/{self.model_size} ({self.compute_type})",
             segments=segments,
