@@ -23,11 +23,12 @@ MEDIA_DIR = DATA_DIR / "media"
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 
 SUPPORTED_LANGUAGES = {
+    "multilingual": "Multilingual — Cebuano + English + Filipino (High Accuracy)",
+    "en": "English (High Accuracy — large-v3-turbo)",
+    "tl": "Filipino / Tagalog (High Accuracy — large-v3-turbo)",
+    "auto": "Mixed English + Filipino (High Accuracy — large-v3-turbo)",
     "ceb_accurate": "Cebuano / Bisaya (High Accuracy — BuzzASR)",
     "ceb_fast": "Cebuano / Bisaya (Fast — OmniASR 1B)",
-    "auto": "Auto-detect (English / Filipino)",
-    "en": "English",
-    "tl": "Filipino / Tagalog",
 }
 
 db = Database(DATA_DIR / "transcriptibuddy.db")
@@ -116,19 +117,18 @@ def list_jobs() -> dict:
 @app.post("/api/jobs", status_code=202)
 def create_job(
     file: UploadFile = File(...),
-    language: str = Form("ceb_accurate"),
+    language: str = Form("multilingual"),
 ) -> dict:
     if not file.filename:
         raise HTTPException(status_code=400, detail="Missing file name.")
 
     lang_key = _normalize_language(language)
-    if lang_key == "ceb_accurate" and not buzz_cebuano_engine.is_available:
+    if lang_key in ("multilingual", "ceb_accurate") and not buzz_cebuano_engine.is_available:
         raise HTTPException(
             status_code=503,
             detail=(
-                "High-Accuracy Cebuano model is still installing or not converted yet. "
-                "Select 'Cebuano / Bisaya (Fast — OmniASR 1B)' or run "
-                "'bash backend/scripts/convert_buzzasr_cebuano.sh'."
+                "High-Accuracy Cebuano / Multilingual model is not converted yet. "
+                "Run 'bash backend/scripts/convert_buzzasr_cebuano.sh' or pick another mode."
             ),
         )
 

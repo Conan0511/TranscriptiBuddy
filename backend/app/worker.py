@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 class TranscriptionWorker:
     """Single-worker background queue backed by SQLite so CPU-bound transcription
     jobs run sequentially without starving the laptop or timing out HTTP requests.
+
+    Keeps only one heavy model loaded in RAM at a time so switching between
+    large-v3-turbo, BuzzASR/cebuano, and omniASR-1B never overflows laptop RAM.
     """
 
     def __init__(
@@ -29,6 +32,7 @@ class TranscriptionWorker:
         self.whisper_engine = whisper_engine
         self.buzz_cebuano_engine = buzz_cebuano_engine
         self.omni_cebuano_engine = omni_cebuano_engine
+        self._active_engine_key: str | None = None
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="tbuddy-worker"
         )
@@ -44,23 +48,46 @@ class TranscriptionWorker:
     def enqueue(self, job_id: str) -> None:
         self._executor.submit(self._run_job, job_id)
 
+    def _activate_engine(self, target_key: str) -> None:
+        if self._active_engine_key == target_key:
+            return
+        if self._active_engine_key == "whisper":
+            self.whisper_engine.unload()
+        elif self._active_engine_key == "buzz":
+            self.buzz_cebuano_engine.unload()
+        elif self._active_engine_key == "omni":
+            self.omni_cebuano_engine.unload()
+        self._active_engine_key = target_key
+
     def run_engine(
         self,
         wav_path: Path,
         language: str,
         on_progress: ProgressCallback | None = None,
     ) -> TranscriptionResult:
-        if language == "ceb_accurate":
+        if language in ("multilingual", "ceb_accurate"):
+            self._activate_engine("buzz")
             return self.buzz_cebuano_engine.transcribe(
-                wav_path, language="ceb", on_progress=on_progress
+                wav_path, language=language, on_progress=on_progress
             )
         if language in ("ceb_fast", "ceb"):
+            self._activate_engine("omni")
             return self.omni_cebuano_engine.transcribe(
                 wav_path, language="ceb", on_progress=on_progress
             )
-        whisper_lang = None if language == "auto" else language
+        self._activate_engine("whisper")
+        if language == "auto":
+            return self.whisper_engine.transcribe(
+                wav_path,
+                language=None,
+                on_progress=on_progress,
+                multilingual=True,
+            )
         return self.whisper_engine.transcribe(
-            wav_path, language=whisper_lang, on_progress=on_progress
+            wav_path,
+            language=language,
+            on_progress=on_progress,
+            multilingual=False,
         )
 
     def _run_job(self, job_id: str) -> None:

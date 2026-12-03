@@ -1,3 +1,4 @@
+import gc
 import os
 import threading
 import time
@@ -10,12 +11,14 @@ from app.media import load_wav_float32
 
 
 class BuzzCebuanoEngine:
-    """High-accuracy Cebuano engine powered by BuzzASR/cebuano (MIT, EMNLP 2026)
+    """High-accuracy Cebuano & Multilingual (Cebuano + English + Filipino) engine
+    powered by BuzzASR/cebuano (MIT, EMNLP 2026 — fine-tuned from whisper-large-v3)
     converted to CTranslate2 INT8 and run via faster-whisper on CPU.
 
-    Packs speech into full 30s Whisper encoder windows with built-in Silero VAD
-    and native Whisper timestamps (~0.85x-1.1x realtime on sustained recordings
-    on CPU after initial language detection).
+    Enables per-window multilingual=True with condition_on_previous_text=False
+    so voice messages that switch between Cebuano, English, and Filipino retain
+    full whisper-large-v3 accuracy across every window without locking into one
+    language.
     """
 
     def __init__(
@@ -38,7 +41,13 @@ class BuzzCebuanoEngine:
 
     @property
     def model_label(self) -> str:
-        return "BuzzASR/cebuano (whisper-large-v3, int8)"
+        return "BuzzASR/cebuano (whisper-large-v3, int8, multilingual)"
+
+    def unload(self) -> None:
+        with self._lock:
+            if self._model is not None:
+                self._model = None
+                gc.collect()
 
     def _get_model(self) -> WhisperModel:
         if not self.is_available:
@@ -61,7 +70,7 @@ class BuzzCebuanoEngine:
     def transcribe(
         self,
         wav_path: Path,
-        language: str | None = "ceb",
+        language: str | None = "multilingual",
         on_progress: ProgressCallback | None = None,
     ) -> TranscriptionResult:
         model = self._get_model()
@@ -80,6 +89,7 @@ class BuzzCebuanoEngine:
             vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 500},
             without_timestamps=False,
+            multilingual=True,
             condition_on_previous_text=False,
         )
 
@@ -102,8 +112,9 @@ class BuzzCebuanoEngine:
             on_progress(100.0)
 
         elapsed = time.perf_counter() - t0
+        label = "ceb/en/fil" if language == "multilingual" else "ceb"
         return TranscriptionResult(
-            language="ceb",
+            language=label,
             language_probability=1.0,
             duration_seconds=total_dur,
             processing_seconds=elapsed,

@@ -9,17 +9,18 @@ interface Props {
 }
 
 const LANGUAGE_OPTIONS: { value: LanguageCode; label: string }[] = [
-  { value: "ceb_accurate", label: "Cebuano / Bisaya (High Accuracy)" },
+  { value: "multilingual", label: "Multilingual — Cebuano + English + Filipino (High Accuracy)" },
+  { value: "en", label: "English (High Accuracy — large-v3-turbo)" },
+  { value: "tl", label: "Filipino / Tagalog (High Accuracy — large-v3-turbo)" },
+  { value: "auto", label: "Mixed English + Filipino (High Accuracy — large-v3-turbo)" },
+  { value: "ceb_accurate", label: "Cebuano / Bisaya (High Accuracy — BuzzASR)" },
   { value: "ceb_fast", label: "Cebuano / Bisaya (Fast — OmniASR 1B)" },
-  { value: "auto", label: "Auto (English / Filipino)" },
-  { value: "en", label: "English" },
-  { value: "tl", label: "Filipino / Tagalog" },
 ];
 
 export default function UploadAndRecord({ buzzAvailable, onJobCreated }: Props) {
   const [mode, setMode] = useState<InputMode>("upload");
   const [language, setLanguage] = useState<LanguageCode>(
-    buzzAvailable ? "ceb_accurate" : "ceb_fast"
+    buzzAvailable ? "multilingual" : "auto"
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export default function UploadAndRecord({ buzzAvailable, onJobCreated }: Props) 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setLanguage(buzzAvailable ? "ceb_accurate" : "ceb_fast");
+    setLanguage(buzzAvailable ? "multilingual" : "auto");
   }, [buzzAvailable]);
 
   useEffect(() => {
@@ -286,18 +287,20 @@ export default function UploadAndRecord({ buzzAvailable, onJobCreated }: Props) 
             disabled={submitting}
             onChange={(e) => setLanguage(e.target.value as LanguageCode)}
           >
-            {LANGUAGE_OPTIONS.map((opt) => (
-              <option
-                key={opt.value}
-                value={opt.value}
-                disabled={opt.value === "ceb_accurate" && !buzzAvailable}
-              >
-                {opt.label}
-                {opt.value === "ceb_accurate" && !buzzAvailable
-                  ? " (installing...)"
-                  : ""}
-              </option>
-            ))}
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const needsBuzz =
+                opt.value === "multilingual" || opt.value === "ceb_accurate";
+              return (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  disabled={needsBuzz && !buzzAvailable}
+                >
+                  {opt.label}
+                  {needsBuzz && !buzzAvailable ? " (not installed)" : ""}
+                </option>
+              );
+            })}
           </select>
 
           <button

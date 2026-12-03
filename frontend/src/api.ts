@@ -1,9 +1,10 @@
 export type LanguageCode =
-  | "ceb_accurate"
-  | "ceb_fast"
-  | "auto"
+  | "multilingual"
   | "en"
-  | "tl";
+  | "tl"
+  | "auto"
+  | "ceb_accurate"
+  | "ceb_fast";
 
 export type JobStatus = "queued" | "processing" | "completed" | "failed";
 

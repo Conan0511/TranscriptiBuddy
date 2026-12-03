@@ -1,3 +1,4 @@
+import gc
 import os
 import threading
 import time
@@ -70,6 +71,12 @@ class CebuanoEngine:
     def model_label(self) -> str:
         scale = "1B" if "1b" in self.repo_id.lower() else "300M"
         return f"omniASR-CTC-{scale}-v2 ({self.quantization}, ONNX + Ceb/En lexicon)"
+
+    def unload(self) -> None:
+        with self._lock:
+            if self._session is not None:
+                self._session = None
+                gc.collect()
 
     def _ensure_loaded(
         self,

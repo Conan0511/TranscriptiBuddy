@@ -4,10 +4,11 @@ Local, private audio & video transcription web app for **English**, **Filipino /
 
 ## Features
 - **Upload or Record**: Upload any audio/video file or record audio/video directly in the browser (`MediaRecorder`).
-- **Multi-Engine Language Support**:
-  - **Cebuano / Bisaya (High Accuracy)**: [`BuzzASR/cebuano`](https://huggingface.co/BuzzASR/cebuano) (MIT, EMNLP 2026 — `whisper-large-v3` fine-tuned for Cebuano, converted to CTranslate2 INT8) with Silero VAD timestamp chunking.
+- **Multi-Engine High-Accuracy Language Support**:
+  - **Multilingual (Cebuano + English + Filipino) & Cebuano High Accuracy**: [`BuzzASR/cebuano`](https://huggingface.co/BuzzASR/cebuano) (MIT, EMNLP 2026 — `whisper-large-v3` fine-tuned for Cebuano, converted to CTranslate2 INT8) with per-window `multilingual=True` code-switching and Silero VAD timestamps.
+  - **English, Filipino / Tagalog & Mixed EN+FIL (High Accuracy)**: [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`) running `large-v3-turbo` (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, MIT, INT8) with Silero VAD and per-window `multilingual=True` for mixed EN+FIL.
   - **Cebuano / Bisaya (Fast)**: Meta's `omniASR_CTC_1B_v2` (Apache-2.0, via [`OpenVoiceOS/omnilingual-asr-ctc-1b-onnx`](https://huggingface.co/OpenVoiceOS/omnilingual-asr-ctc-1b-onnx)) with Silero VAD chunking and a 65k-word Cebuano + English lexicon CTC beam search.
-  - **English / Filipino (Tagalog) / Auto**: [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`, `small` INT8 + Silero VAD).
+  - **Automatic RAM Management**: Only one heavy model stays resident in memory at a time when switching engines.
 - **Background Job Queue & Persistence**: Single-worker SQLite-backed queue with live `%` progress tracking so 5–60 minute files never time out.
 - **Synced Player, Inline Editing & Download**: Click any timestamp to jump playback, click any segment to edit and save to SQLite, and download as plain `.txt` (with or without timestamps).
 
@@ -50,7 +51,7 @@ cd frontend && npm run dev
 Open `http://localhost:5173`.
 
 Optional environment variables:
-- `WHISPER_MODEL` (default: `small`; alternatives: `base`, `medium`)
+- `WHISPER_MODEL` (default: `large-v3-turbo`; faster alternatives: `small`, `base`, `medium`)
 - `WHISPER_COMPUTE_TYPE` (default: `int8`)
 - `WHISPER_CPU_THREADS` (default: CPU thread count)
 - `BUZZASR_CEBUANO_DIR` (default: `data/models/buzzasr-cebuano-ct2`)
