@@ -2,13 +2,13 @@
 
 Local, private audio & video transcription web app built in small working stages.
 
-## Current Status: Stage 1 (Minimal Single-File Upload & Transcription)
+## Current Status: Stage 2 (English, Filipino & Cebuano Engines + Language Picker)
 - Upload any audio or video file (`ffmpeg` normalizes it to 16 kHz mono WAV).
-- Transcribes locally on CPU with [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`, INT8 + Silero VAD).
-- Displays detected language, speed stats, and timestamped segments.
+- **Auto / English / Filipino (Tagalog)**: Transcribes locally on CPU with [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`, `small` INT8 + Silero VAD).
+- **Cebuano / Bisaya (`ceb`)**: Transcribes locally on CPU with Meta's `omniASR_CTC_300M_v2` (from [`facebookresearch/omnilingual-asr`](https://github.com/facebookresearch/omnilingual-asr), Apache-2.0) via its INT8 ONNX export ([`OpenVoiceOS/omnilingual-asr-ctc-300m-onnx`](https://huggingface.co/OpenVoiceOS/omnilingual-asr-ctc-300m-onnx), 328 MB) chunked into timestamped speech segments with Silero VAD and Latin-script decoding.
+- Displays language, speed stats, and timestamped segments.
 
 Upcoming stages:
-- **Stage 2**: Cebuano engine (`omniASR_CTC_300M_v2` INT8 ONNX + Silero VAD) & language picker (Auto / English / Filipino / Cebuano).
 - **Stage 3**: SQLite persistence, single-worker background job queue with live progress, and in-browser recording.
 - **Stage 4**: Timestamp-synced media player, inline segment editing, and transcript download.
 
@@ -30,11 +30,11 @@ cd frontend && npm ci && npm run build && cd ..
 
 ## Run
 
-### Single-server mode (serves built UI + API on port 8000)
+### Single-server mode (serves built UI + API)
 ```bash
-PYTHONPATH=backend backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+PYTHONPATH=backend backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
-Open `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:8001`.
 
 ### Development mode (hot-reloading frontend + backend)
 Terminal 1 (backend):
@@ -51,20 +51,29 @@ Optional environment variables:
 - `WHISPER_MODEL` (default: `small`; alternatives: `base`, `medium`)
 - `WHISPER_COMPUTE_TYPE` (default: `int8`)
 - `WHISPER_CPU_THREADS` (default: CPU thread count)
+- `OMNILINGUAL_REPO` (default: `OpenVoiceOS/omnilingual-asr-ctc-300m-onnx`; alternative: `OpenVoiceOS/omnilingual-asr-ctc-1b-onnx`)
+- `OMNILINGUAL_QUANT` (default: `int8`; alternative: `fp32`)
 
-## Test Stage 1
+## Test Stage 2
 
 ```bash
-# 1. Check health endpoint
-curl -s http://127.0.0.1:8000/api/health
+# 1. Check health & engines
+curl -s http://127.0.0.1:8001/api/health
 
-# 2. Transcribe a sample audio/video file
-curl -s -X POST http://127.0.0.1:8000/api/transcribe \
-  -F "file=@/path/to/sample.wav"
+# 2. Transcribe Cebuano / Bisaya audio or video
+curl -s -X POST http://127.0.0.1:8001/api/transcribe \
+  -F "language=ceb" \
+  -F "file=@/path/to/cebuano_sample.mp3"
+
+# 3. Transcribe English or Filipino / Tagalog
+curl -s -X POST http://127.0.0.1:8001/api/transcribe \
+  -F "language=tl" \
+  -F "file=@/path/to/tagalog_sample.mp3"
 ```
 
 ## Third-Party Dependencies & Licenses
 - [`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper) (`v1.2.1`) — MIT License
 - Official Whisper CTranslate2 model weights (`Systran/faster-whisper-*`) — MIT License
 - Silero VAD (bundled with `faster-whisper`) — MIT License
-- No upstream repository source code is copied into this repository; all engines are installed as pinned dependencies.
+- Meta Platforms, Inc. — [`facebookresearch/omnilingual-asr`](https://github.com/facebookresearch/omnilingual-asr) (`omniASR_CTC_300M_v2`), ONNX conversion redistributed via [`OpenVoiceOS/omnilingual-asr-ctc-300m-onnx`](https://huggingface.co/OpenVoiceOS/omnilingual-asr-ctc-300m-onnx) — Apache-2.0 License
+- No upstream repository source code is copied into this repository; all runtime engines are installed as pinned dependencies.

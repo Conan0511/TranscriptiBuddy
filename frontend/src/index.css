@@ -50,13 +50,22 @@ header h1 {
   align-items: center;
 }
 
-input[type="file"] {
-  flex: 1 1 260px;
+input[type="file"],
+select {
   color: #cdd3df;
   background: #0f1115;
   border: 1px solid #2d3340;
   border-radius: 8px;
   padding: 0.55rem 0.75rem;
+  font-size: 0.92rem;
+}
+
+input[type="file"] {
+  flex: 1 1 240px;
+}
+
+select {
+  flex: 0 1 220px;
 }
 
 button {

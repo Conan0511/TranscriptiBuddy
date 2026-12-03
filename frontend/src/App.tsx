@@ -1,5 +1,12 @@
 import { FormEvent, useState } from "react";
-import { transcribeFile, TranscriptionResponse } from "./api";
+import { LanguageCode, transcribeFile, TranscriptionResponse } from "./api";
+
+const LANGUAGE_OPTIONS: { value: LanguageCode; label: string }[] = [
+  { value: "auto", label: "Auto (English / Filipino)" },
+  { value: "en", label: "English" },
+  { value: "tl", label: "Filipino / Tagalog" },
+  { value: "ceb", label: "Cebuano / Bisaya" },
+];
 
 function formatTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
@@ -13,6 +20,7 @@ function formatTime(seconds: number): string {
 
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
+  const [language, setLanguage] = useState<LanguageCode>("ceb");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TranscriptionResponse | null>(null);
@@ -26,7 +34,7 @@ export default function App() {
     setResult(null);
 
     try {
-      const data = await transcribeFile(file);
+      const data = await transcribeFile(file, language);
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
@@ -40,7 +48,8 @@ export default function App() {
       <header>
         <h1>TranscriptiBuddy</h1>
         <p className="subtitle">
-          Local, private audio &amp; video transcription — Stage 1 (single-file upload)
+          Local, private audio &amp; video transcription — Stage 2 (English, Filipino &amp;
+          Cebuano)
         </p>
       </header>
 
@@ -52,6 +61,18 @@ export default function App() {
             disabled={loading}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
+          <select
+            aria-label="Language"
+            value={language}
+            disabled={loading}
+            onChange={(e) => setLanguage(e.target.value as LanguageCode)}
+          >
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
           <button type="submit" disabled={!file || loading}>
             {loading ? "Transcribing..." : "Transcribe"}
           </button>
@@ -59,7 +80,9 @@ export default function App() {
 
         {loading && (
           <p className="status">
-            Running locally on CPU (first run also downloads the Whisper model)...
+            {language === "ceb"
+              ? "Running Cebuano model (omniASR-CTC-300M INT8) locally on CPU..."
+              : "Running Whisper (small INT8) locally on CPU..."}
           </p>
         )}
 

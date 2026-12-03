@@ -1,3 +1,5 @@
+export type LanguageCode = "auto" | "en" | "tl" | "ceb";
+
 export interface TranscriptSegment {
   start: number;
   end: number;
@@ -15,9 +17,13 @@ export interface TranscriptionResponse {
   segments: TranscriptSegment[];
 }
 
-export async function transcribeFile(file: File): Promise<TranscriptionResponse> {
+export async function transcribeFile(
+  file: File,
+  language: LanguageCode
+): Promise<TranscriptionResponse> {
   const form = new FormData();
   form.append("file", file);
+  form.append("language", language);
 
   const res = await fetch("/api/transcribe", {
     method: "POST",
