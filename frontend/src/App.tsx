@@ -81,7 +81,7 @@ export default function App() {
         {loading && (
           <p className="status">
             {language === "ceb"
-              ? "Running Cebuano model (omniASR-CTC-300M INT8) locally on CPU..."
+              ? "Running Cebuano model (omniASR-CTC-1B INT8 + Ceb/En lexicon) locally on CPU..."
               : "Running Whisper (small INT8) locally on CPU..."}
           </p>
         )}

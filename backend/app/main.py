@@ -31,7 +31,10 @@ app.add_middleware(
 )
 
 whisper_engine = WhisperEngine(download_root=PROJECT_ROOT / "data" / "models" / "whisper")
-cebuano_engine = CebuanoEngine(download_root=PROJECT_ROOT / "data" / "models" / "omnilingual")
+cebuano_engine = CebuanoEngine(
+    download_root=PROJECT_ROOT / "data" / "models" / "omnilingual",
+    lexicon_dir=PROJECT_ROOT / "data" / "lexicon",
+)
 
 
 @app.get("/api/health")
@@ -41,7 +44,7 @@ def health() -> dict:
         "stage": 2,
         "engines": {
             "whisper": f"faster-whisper/{whisper_engine.model_size} ({whisper_engine.compute_type})",
-            "cebuano": f"omniASR-CTC-300M-v2 ({cebuano_engine.quantization}, ONNX)",
+            "cebuano": cebuano_engine.model_label,
         },
         "languages": SUPPORTED_LANGUAGES,
         "cpu_threads": whisper_engine.cpu_threads,
