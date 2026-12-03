@@ -137,3 +137,25 @@ export function formatTime(seconds: number): string {
   const ss = String(secs).padStart(2, "0");
   return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
 }
+
+export function formatRecordingTitle(filename: string): string {
+  const stem = filename.replace(/\.[^/.]+$/, "");
+  const match = stem.match(
+    /^(audio|voice|video)-recording-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})$/i
+  );
+  if (match) {
+    const [, kind, y, mo, d, h, mi] = match;
+    const dt = new Date(
+      Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi))
+    );
+    const label = kind.toLowerCase() === "video" ? "Video Note" : "Voice Note";
+    const formatted = dt.toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return `${label} · ${formatted}`;
+  }
+  return stem.replace(/[_-]+/g, " ");
+}
