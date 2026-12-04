@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   downloadUrl,
   formatRecordingTitle,
@@ -8,12 +8,16 @@ import {
   TranscriptSegment,
   updateSegment,
 } from "../api";
+import type { ThemeMode } from "../App";
 import WaveformTimeline from "./WaveformTimeline";
 
 interface Props {
   job: JobDetail;
+  theme: ThemeMode;
   onSegmentUpdated: (segment: TranscriptSegment) => void;
 }
+
+type TranscriptViewMode = "cues" | "document";
 
 const SPEED_OPTIONS = [1, 1.25, 1.5, 2];
 
@@ -24,18 +28,70 @@ function formatTimePrecise(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${rem.toFixed(1).padStart(4, "0")}`;
 }
 
-export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
+function formatSrtTime(seconds: number): string {
+  const msTotal = Math.max(0, Math.round(seconds * 1000));
+  const hrs = Math.floor(msTotal / 3600000);
+  const mins = Math.floor((msTotal % 3600000) / 60000);
+  const secs = Math.floor((msTotal % 60000) / 1000);
+  const ms = msTotal % 1000;
+  return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(
+    secs
+  ).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
+}
+
+function shortEngineLabel(model: string | null): string | null {
+  if (!model) return null;
+  const lower = model.toLowerCase();
+  if (lower.includes("buzzasr")) return "BuzzASR Large";
+  if (lower.includes("omni")) return "OmniASR 1B";
+  if (lower.includes("turbo")) return "Whisper Large Turbo";
+  if (lower.includes("whisper")) return "Whisper";
+  return model.split("(")[0].trim();
+}
+
+function highlightMatch(text: string, query: string): ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts = text.split(new RegExp(`(${escaped})`, "gi"));
+  return parts.map((part, i) =>
+    part.toLowerCase() === q.toLowerCase() ? (
+      <mark key={i} className="cue-highlight">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
+
+export default function TranscriptEditor({
+  job,
+  theme,
+  onSegmentUpdated,
+}: Props) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const exportWrapRef = useRef<HTMLDivElement | null>(null);
+  const activeCueRef = useRef<HTMLElement | null>(null);
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(job.duration_seconds ?? 0);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
 
+  const [viewMode, setViewMode] = useState<TranscriptViewMode>("cues");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftText, setDraftText] = useState("");
   const [savingId, setSavingId] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [copiedAll, setCopiedAll] = useState(false);
+  const [copiedCueId, setCopiedCueId] = useState<number | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [autoFollow, setAutoFollow] = useState(true);
 
   useEffect(() => {
     setIsPlaying(false);
@@ -43,9 +99,12 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
     setMediaDuration(job.duration_seconds ?? 0);
     setPlaybackRate(1);
     setMuted(false);
+    setVolume(1);
     setEditingId(null);
     setDraftText("");
     setEditError(null);
+    setSearchQuery("");
+    setExportOpen(false);
   }, [job.id]);
 
   useEffect(() => {
@@ -53,6 +112,20 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
       setMediaDuration(job.duration_seconds);
     }
   }, [job.duration_seconds, mediaDuration]);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        exportWrapRef.current &&
+        !exportWrapRef.current.contains(e.target as Node)
+      ) {
+        setExportOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [exportOpen]);
 
   function togglePlay() {
     const el = mediaRef.current;
@@ -67,7 +140,9 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
   function seekTo(seconds: number, autoPlay = true) {
     const el = mediaRef.current;
     if (!el) return;
-    const clamped = Math.max(0, Math.min(seconds, el.duration || seconds));
+    const maxDur =
+      Number.isFinite(el.duration) && el.duration > 0 ? el.duration : seconds;
+    const clamped = Math.max(0, Math.min(seconds, maxDur));
     el.currentTime = clamped;
     setCurrentTime(clamped);
     if (autoPlay) el.play().catch(() => {});
@@ -92,17 +167,116 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
     if (mediaRef.current) mediaRef.current.muted = next;
   }
 
+  function handleVolumeChange(nextVol: number) {
+    setVolume(nextVol);
+    const nextMuted = nextVol === 0;
+    setMuted(nextMuted);
+    if (mediaRef.current) {
+      mediaRef.current.volume = nextVol;
+      mediaRef.current.muted = nextMuted;
+    }
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === "Space") {
+        if (target?.tagName === "BUTTON" || target?.tagName === "A") return;
+        e.preventDefault();
+        togglePlay();
+      } else if (
+        e.key === "ArrowLeft" &&
+        !e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey
+      ) {
+        if (target?.getAttribute("role") === "slider") return;
+        e.preventDefault();
+        skipBy(-5);
+      } else if (
+        e.key === "ArrowRight" &&
+        !e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey
+      ) {
+        if (target?.getAttribute("role") === "slider") return;
+        e.preventDefault();
+        skipBy(5);
+      } else if (
+        (e.key === "m" || e.key === "M") &&
+        !e.metaKey &&
+        !e.ctrlKey
+      ) {
+        e.preventDefault();
+        toggleMute();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  const activeSegmentId = useMemo(() => {
+    if (!isPlaying) return null;
+    const found = job.segments.find(
+      (seg) => currentTime >= seg.start && currentTime <= seg.end + 0.15
+    );
+    return found?.id ?? null;
+  }, [isPlaying, currentTime, job.segments]);
+
+  useEffect(() => {
+    if (!autoFollow || !activeSegmentId || editingId !== null) return;
+    activeCueRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  }, [activeSegmentId, autoFollow, editingId]);
+
+  const filteredSegments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return job.segments;
+    return job.segments.filter((seg) => seg.text.toLowerCase().includes(q));
+  }, [job.segments, searchQuery]);
+
+  const wordCount = useMemo(() => {
+    return job.segments.reduce((acc, seg) => {
+      const words = seg.text.trim().split(/\s+/).filter(Boolean).length;
+      return acc + words;
+    }, 0);
+  }, [job.segments]);
+
+  const editedCount = useMemo(
+    () => job.segments.filter((s) => s.edited).length,
+    [job.segments]
+  );
+
+  const totalDur = mediaDuration || job.duration_seconds || 0;
+  const speakingWpm =
+    totalDur >= 3 && wordCount > 0
+      ? Math.round((wordCount / totalDur) * 60)
+      : null;
+
   function startEdit(seg: TranscriptSegment) {
+    setViewMode("cues");
     setEditingId(seg.id);
     setDraftText(seg.text);
     setEditError(null);
   }
 
-  async function saveEdit(seg: TranscriptSegment) {
+  async function saveEdit(seg: TranscriptSegment, textOverride?: string) {
+    const nextText = textOverride ?? draftText;
     setSavingId(seg.id);
     setEditError(null);
     try {
-      const updated = await updateSegment(job.id, seg.id, draftText);
+      const updated = await updateSegment(job.id, seg.id, nextText);
       onSegmentUpdated(updated);
       setEditingId(null);
     } catch (err) {
@@ -112,75 +286,229 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
     }
   }
 
-  const totalDur = mediaDuration || job.duration_seconds || 0;
+  async function handleCopyAll() {
+    const plain = job.segments
+      .map((s) => s.text.trim())
+      .filter(Boolean)
+      .join("\n\n");
+    if (!plain) return;
+    try {
+      await navigator.clipboard.writeText(plain);
+      setCopiedAll(true);
+      window.setTimeout(() => setCopiedAll(false), 1800);
+    } catch {
+      setEditError("Could not copy to clipboard.");
+    }
+  }
+
+  async function handleCopyCue(seg: TranscriptSegment) {
+    try {
+      await navigator.clipboard.writeText(seg.text.trim());
+      setCopiedCueId(seg.id);
+      window.setTimeout(() => setCopiedCueId(null), 1500);
+    } catch {
+      setEditError("Could not copy segment.");
+    }
+  }
+
+  function handleDownloadSrt() {
+    const srt = job.segments
+      .map(
+        (seg, idx) =>
+          `${idx + 1}\n${formatSrtTime(seg.start)} --> ${formatSrtTime(
+            seg.end
+          )}\n${seg.text.trim()}`
+      )
+      .join("\n\n");
+    const blob = new Blob([srt + (srt ? "\n" : "")], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stem = job.filename.replace(/\.[^/.]+$/, "") || "transcript";
+    a.href = url;
+    a.download = `${stem}.srt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setExportOpen(false);
+  }
+
+  const engineLabel = shortEngineLabel(job.model);
   const src = mediaUrl(job.id);
 
   return (
-    <div className="workbench-shell">
-      {/* Top Session Bar */}
-      <header className="session-bar">
-        <div className="session-identity">
-          <div className="session-title-line">
-            <h1 className="session-title" title={job.filename}>
-              {formatRecordingTitle(job.filename)}
-            </h1>
-            <span className={`state-badge ${job.status}`}>
-              <span className={`led ${job.status}`} />
-              {job.status}
-            </span>
-          </div>
-          <div className="session-specs mono">
-            <span className="spec-chip">{job.media_kind.toUpperCase()}</span>
-            {job.detected_language && (
-              <span className="spec-chip accent">
-                {job.detected_language.toUpperCase()}
+    <div className="workbench-scroll">
+      <div className="workbench-container">
+        {/* Editorial Document Header */}
+        <header className="doc-header">
+          <div className="doc-header-main">
+            <div className="doc-title-row">
+              <h1 className="doc-title" title={job.filename}>
+                {formatRecordingTitle(job.filename)}
+              </h1>
+              <span className={`state-badge ${job.status}`}>
+                <span className={`led ${job.status}`} />
+                {job.status}
               </span>
-            )}
-            {job.model && <span className="spec-text">{job.model}</span>}
-            {job.processing_seconds !== null && (
-              <span className="spec-text">· {job.processing_seconds}s</span>
-            )}
-          </div>
-        </div>
+            </div>
 
-        {job.status === "completed" && (
-          <div className="export-group">
-            <a
-              className="btn-secondary"
-              href={downloadUrl(job.id, true)}
-              download
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              Export .txt (Timestamps)
-            </a>
-            <a
-              className="btn-ghost"
-              href={downloadUrl(job.id, false)}
-              download
-            >
-              Plain .txt
-            </a>
+            <div className="insights-strip">
+              {job.detected_language && (
+                <span className="insight-pill accent mono">
+                  {job.detected_language.toUpperCase()}
+                </span>
+              )}
+              {totalDur > 0 && (
+                <span className="insight-pill mono">
+                  <strong>{formatTime(totalDur)}</strong>
+                </span>
+              )}
+              {job.status === "completed" && (
+                <span className="insight-pill">
+                  <strong>{wordCount}</strong>{" "}
+                  {wordCount === 1 ? "word" : "words"}
+                </span>
+              )}
+              {job.status === "completed" && speakingWpm !== null && (
+                <span className="insight-pill">
+                  <strong>~{speakingWpm}</strong> WPM
+                </span>
+              )}
+              {engineLabel && (
+                <span
+                  className="insight-pill"
+                  title={job.model ?? undefined}
+                >
+                  {engineLabel}
+                  {job.processing_seconds !== null &&
+                    ` · ${job.processing_seconds.toFixed(1)}s`}
+                </span>
+              )}
+              {editedCount > 0 && (
+                <span className="insight-pill">
+                  <strong>{editedCount}</strong> edited
+                </span>
+              )}
+            </div>
           </div>
-        )}
-      </header>
 
-      {/* Main Audio/Video Studio Deck — Waveform + Hardware Transport */}
-      <section className="audio-deck">
-        {job.media_kind === "video" ? (
-          <div className="video-monitor">
-            <video
+          {job.status === "completed" && (
+            <div className="export-group">
+              <button
+                type="button"
+                className={`btn-secondary ${copiedAll ? "active-state" : ""}`}
+                disabled={job.segments.length === 0}
+                onClick={handleCopyAll}
+              >
+                {copiedAll ? (
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <rect x="9" y="9" width="13" height="13" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    Copy Text
+                  </>
+                )}
+              </button>
+
+              <div className="export-menu-wrap" ref={exportWrapRef}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  aria-haspopup="menu"
+                  aria-expanded={exportOpen}
+                  onClick={() => setExportOpen((v) => !v)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  Export
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+
+                {exportOpen && (
+                  <div className="export-dropdown" role="menu">
+                    <a
+                      className="export-item"
+                      role="menuitem"
+                      href={downloadUrl(job.id, true)}
+                      download
+                      onClick={() => setExportOpen(false)}
+                    >
+                      <span>With Timestamps</span>
+                      <span className="export-item-ext mono">.TXT</span>
+                    </a>
+                    <a
+                      className="export-item"
+                      role="menuitem"
+                      href={downloadUrl(job.id, false)}
+                      download
+                      onClick={() => setExportOpen(false)}
+                    >
+                      <span>Plain Transcript</span>
+                      <span className="export-item-ext mono">.TXT</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="export-item"
+                      role="menuitem"
+                      onClick={handleDownloadSrt}
+                    >
+                      <span>Subtitles</span>
+                      <span className="export-item-ext mono">.SRT</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* Signature Floating Audio / Video Studio Card */}
+        <section className="player-card" aria-label="Media player">
+          {job.media_kind === "video" ? (
+            <div className="video-monitor">
+              <video
+                key={job.id}
+                ref={(el) => {
+                  mediaRef.current = el;
+                }}
+                className="studio-video"
+                src={src}
+                playsInline
+                onClick={togglePlay}
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onEnded={() => setIsPlaying(false)}
+                onLoadedMetadata={(e) => {
+                  if (Number.isFinite(e.currentTarget.duration)) {
+                    setMediaDuration(e.currentTarget.duration);
+                  }
+                }}
+                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+              />
+            </div>
+          ) : (
+            <audio
               key={job.id}
               ref={(el) => {
                 mediaRef.current = el;
               }}
-              className="studio-video"
               src={src}
-              playsInline
-              onClick={togglePlay}
+              preload="metadata"
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
               onEnded={() => setIsPlaying(false)}
@@ -191,114 +519,123 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
               }}
               onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
             />
-          </div>
-        ) : (
-          <audio
-            key={job.id}
-            ref={(el) => {
-              mediaRef.current = el;
-            }}
+          )}
+
+          <WaveformTimeline
             src={src}
-            preload="metadata"
-            onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
-            onEnded={() => setIsPlaying(false)}
-            onLoadedMetadata={(e) => {
-              if (Number.isFinite(e.currentTarget.duration)) {
-                setMediaDuration(e.currentTarget.duration);
-              }
-            }}
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+            duration={totalDur}
+            currentTime={currentTime}
+            segments={job.segments}
+            theme={theme}
+            onSeek={(t, play) => seekTo(t, play ?? true)}
           />
-        )}
 
-        <WaveformTimeline
-          src={src}
-          duration={totalDur}
-          currentTime={currentTime}
-          segments={job.segments}
-          onSeek={(t) => seekTo(t, true)}
-        />
+          <div className="deck-transport">
+            <div className="transport-left">
+              <button
+                type="button"
+                className="deck-icon-btn mono"
+                aria-label="Rewind 5 seconds"
+                title="Back 5 seconds (Left arrow)"
+                onClick={() => skipBy(-5)}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                  <polyline points="1 4 1 10 7 10" />
+                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                </svg>
+                5s
+              </button>
 
-        <div className="deck-transport">
-          <div className="transport-left">
-            <button
-              type="button"
-              className="deck-btn-sm mono"
-              title="Back 5 seconds"
-              onClick={() => skipBy(-5)}
-            >
-              -5s
-            </button>
-            <button
-              type="button"
-              className={`deck-play-btn ${isPlaying ? "playing" : ""}`}
-              aria-label={isPlaying ? "Pause" : "Play"}
-              onClick={togglePlay}
-            >
-              {isPlaying ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="4" width="4.5" height="16" rx="1" />
-                  <rect x="13.5" y="4" width="4.5" height="16" rx="1" />
+              <button
+                type="button"
+                className={`deck-play-btn ${isPlaying ? "playing" : ""}`}
+                aria-label={isPlaying ? "Pause" : "Play"}
+                title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                onClick={togglePlay}
+              >
+                {isPlaying ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                    <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="7,4 20,12 7,20" />
+                  </svg>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="deck-icon-btn mono"
+                aria-label="Forward 5 seconds"
+                title="Forward 5 seconds (Right arrow)"
+                onClick={() => skipBy(5)}
+              >
+                5s
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                  <polyline points="23 4 23 10 17 10" />
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
                 </svg>
-              ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                  <polygon points="6,4 20,12 6,20" />
-                </svg>
-              )}
-            </button>
-            <button
-              type="button"
-              className="deck-btn-sm mono"
-              title="Forward 5 seconds"
-              onClick={() => skipBy(5)}
-            >
-              +5s
-            </button>
+              </button>
+            </div>
+
+            <div className="timecode-pill mono">
+              <span className="lcd-current">
+                {formatTimePrecise(currentTime)}
+              </span>
+              <span className="lcd-sep">/</span>
+              <span className="lcd-total">{formatTimePrecise(totalDur)}</span>
+            </div>
+
+            <div className="transport-right">
+              <button
+                type="button"
+                className="deck-icon-btn mono"
+                title="Cycle playback speed"
+                onClick={cycleSpeed}
+              >
+                {playbackRate}×
+              </button>
+
+              <div className="volume-control">
+                <button
+                  type="button"
+                  className={`deck-icon-btn ${muted ? "muted" : ""}`}
+                  title={muted ? "Unmute (M)" : "Mute (M)"}
+                  aria-label={muted ? "Unmute" : "Mute"}
+                  onClick={toggleMute}
+                >
+                  {muted || volume === 0 ? (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                      <line x1="23" y1="9" x2="17" y2="15" />
+                      <line x1="17" y1="9" x2="23" y2="15" />
+                    </svg>
+                  ) : (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                  )}
+                </button>
+                <input
+                  type="range"
+                  className="volume-slider"
+                  aria-label="Volume"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                />
+              </div>
+            </div>
           </div>
+        </section>
 
-          <div className="lcd-readout mono">
-            <span className="lcd-current">{formatTimePrecise(currentTime)}</span>
-            <span className="lcd-sep">/</span>
-            <span className="lcd-total">{formatTimePrecise(totalDur)}</span>
-          </div>
-
-          <div className="transport-right">
-            <button
-              type="button"
-              className="deck-btn-sm mono"
-              title="Cycle playback speed"
-              onClick={cycleSpeed}
-            >
-              {playbackRate}x
-            </button>
-            <button
-              type="button"
-              className={`deck-btn-sm ${muted ? "muted" : ""}`}
-              title={muted ? "Unmute" : "Mute"}
-              aria-label={muted ? "Unmute" : "Mute"}
-              onClick={toggleMute}
-            >
-              {muted ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                  <line x1="23" y1="9" x2="17" y2="15" />
-                  <line x1="17" y1="9" x2="23" y2="15" />
-                </svg>
-              ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                </svg>
-              )}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Scrollable Transcript Workbench */}
-      <div className="transcript-scroll">
+        {/* Queued / Processing Status */}
         {(job.status === "queued" || job.status === "processing") && (
           <div className="status-panel">
             <div className="status-panel-head">
@@ -310,135 +647,337 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
                     : "Transcribing audio locally on CPU..."}
                 </span>
               </div>
-              <span className="mono status-pct">{Math.round(job.progress)}%</span>
+              <span className="mono status-pct">
+                {Math.round(job.progress)}%
+              </span>
             </div>
             <div className="meter-track">
               <div
                 className="meter-fill"
-                style={{ width: `${Math.max(4, Math.min(100, job.progress))}%` }}
+                style={{
+                  width: `${Math.max(4, Math.min(100, job.progress))}%`,
+                }}
               />
             </div>
             <p className="status-panel-note">
-              Progress is saved automatically to SQLite. You can queue another recording while this runs.
+              Progress is saved automatically to SQLite. You can queue another
+              recording while this finishes.
             </p>
           </div>
         )}
 
         {job.status === "failed" && (
-          <div className="alert-error">
+          <div className="alert-error" role="alert">
             Transcription failed: {job.error || "Unknown error"}
           </div>
         )}
 
-        {editError && <div className="alert-error">{editError}</div>}
+        {editError && (
+          <div className="alert-error" role="alert">
+            {editError}
+          </div>
+        )}
 
+        {/* Editorial Transcript Section */}
         {job.status === "completed" && (
-          <div className="transcript-panel">
-            <div className="transcript-bar">
-              <span className="mono">
-                TRANSCRIPT · {job.segments.length}{" "}
-                {job.segments.length === 1 ? "CUE" : "CUES"}
-              </span>
-              <span className="transcript-tip">
-                Click any timecode or waveform point to jump · Click text to edit inline
-              </span>
+          <section className="transcript-section" aria-label="Transcript">
+            <div className="transcript-toolbar">
+              <div className="toolbar-left">
+                <div
+                  className="view-segmented"
+                  role="tablist"
+                  aria-label="Transcript view mode"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === "cues"}
+                    className={`view-seg-btn ${
+                      viewMode === "cues" ? "active" : ""
+                    }`}
+                    onClick={() => setViewMode("cues")}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <line x1="8" y1="6" x2="21" y2="6" />
+                      <line x1="8" y1="12" x2="21" y2="12" />
+                      <line x1="8" y1="18" x2="21" y2="18" />
+                      <line x1="3" y1="6" x2="3.01" y2="6" />
+                      <line x1="3" y1="12" x2="3.01" y2="12" />
+                      <line x1="3" y1="18" x2="3.01" y2="18" />
+                    </svg>
+                    Cues
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === "document"}
+                    className={`view-seg-btn ${
+                      viewMode === "document" ? "active" : ""
+                    }`}
+                    onClick={() => {
+                      setEditingId(null);
+                      setViewMode("document");
+                    }}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="16" y1="13" x2="8" y2="13" />
+                      <line x1="16" y1="17" x2="8" y2="17" />
+                    </svg>
+                    Document
+                  </button>
+                </div>
+
+                {searchQuery.trim() && (
+                  <span className="insight-pill mono">
+                    <strong>{filteredSegments.length}</strong>{" "}
+                    {filteredSegments.length === 1 ? "match" : "matches"}
+                  </span>
+                )}
+              </div>
+
+              {job.segments.length > 0 && (
+                <div className="transcript-tools">
+                  {job.segments.length > 3 && (
+                    <button
+                      type="button"
+                      className={`btn-ghost btn-sm ${
+                        autoFollow ? "active-state" : ""
+                      }`}
+                      title="Auto-scroll to active segment while playing"
+                      onClick={() => setAutoFollow((v) => !v)}
+                    >
+                      Follow playback
+                    </button>
+                  )}
+
+                  <div className="cue-search-wrap">
+                    <svg
+                      className="cue-search-icon"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <input
+                      type="text"
+                      className="cue-search-input"
+                      placeholder="Search transcript..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        className="cue-search-clear"
+                        aria-label="Clear search"
+                        onClick={() => setSearchQuery("")}
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                          <line x1="18" y1="6" x2="6" y2="18" />
+                          <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {job.segments.length === 0 ? (
               <div className="empty-state">
                 No speech detected in this recording.
               </div>
-            ) : (
-              <ol className="cue-list">
-                {job.segments.map((seg) => {
-                  const isActive =
-                    isPlaying &&
-                    currentTime >= seg.start &&
-                    currentTime <= seg.end + 0.15;
-                  const isEditing = editingId === seg.id;
-
-                  return (
-                    <li
-                      key={seg.id}
-                      className={`cue-card ${isActive ? "active" : ""} ${isEditing ? "editing" : ""}`}
-                    >
-                      <button
-                        type="button"
-                        className="cue-stamp mono"
-                        title={`Play from ${formatTime(seg.start)}`}
+            ) : filteredSegments.length === 0 ? (
+              <div className="empty-state">
+                No transcript segments match &ldquo;{searchQuery}&rdquo;.
+              </div>
+            ) : viewMode === "document" ? (
+              <div className="transcript-sheet">
+                <div className="document-sheet">
+                  {filteredSegments.map((seg) => {
+                    const isActive = activeSegmentId === seg.id;
+                    return (
+                      <p
+                        key={seg.id}
+                        ref={isActive ? (el) => { activeCueRef.current = el; } : undefined}
+                        className={`doc-paragraph ${isActive ? "active" : ""}`}
+                        title="Click to play from here · Double-click to edit"
                         onClick={() => seekTo(seg.start, true)}
+                        onDoubleClick={() => startEdit(seg)}
                       >
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" className="cue-play-icon">
-                          <polygon points="6,4 20,12 6,20" />
-                        </svg>
-                        <span>
-                          {formatTime(seg.start)} – {formatTime(seg.end)}
+                        <span className="doc-inline-time mono">
+                          {formatTime(seg.start)}
                         </span>
-                      </button>
+                        {highlightMatch(seg.text, searchQuery)}
+                      </p>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="transcript-sheet">
+                <ol className="cue-list">
+                  {filteredSegments.map((seg) => {
+                    const isActive = activeSegmentId === seg.id;
+                    const isEditing = editingId === seg.id;
 
-                      {isEditing ? (
-                        <div className="cue-edit-area">
-                          <textarea
-                            rows={Math.max(2, Math.ceil(draftText.length / 72))}
-                            value={draftText}
-                            disabled={savingId === seg.id}
-                            onChange={(e) => setDraftText(e.target.value)}
-                            onKeyDown={(e) => {
-                              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                                e.preventDefault();
-                                saveEdit(seg);
-                              } else if (e.key === "Escape") {
-                                setEditingId(null);
-                              }
-                            }}
-                            autoFocus
-                          />
-                          <div className="cue-edit-footer">
-                            <button
-                              type="button"
-                              className="btn-amber btn-sm"
-                              disabled={savingId === seg.id}
-                              onClick={() => saveEdit(seg)}
-                            >
-                              {savingId === seg.id ? "Saving..." : "Save"}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-ghost btn-sm"
-                              disabled={savingId === seg.id}
-                              onClick={() => setEditingId(null)}
-                            >
-                              Cancel
-                            </button>
-                            <span className="mono shortcut-note">Ctrl+Enter to save · Esc to cancel</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div
-                          className="cue-content"
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => startEdit(seg)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              startEdit(seg);
-                            }
-                          }}
+                    return (
+                      <li
+                        key={seg.id}
+                        ref={isActive ? (el) => { activeCueRef.current = el; } : undefined}
+                        className={`cue-card ${isActive ? "active" : ""} ${
+                          isEditing ? "editing" : ""
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          className="cue-stamp mono"
+                          title={`Play from ${formatTime(seg.start)}`}
+                          onClick={() => seekTo(seg.start, true)}
                         >
-                          <p className="cue-text">{seg.text}</p>
-                          <div className="cue-hover-meta">
-                            {seg.edited && <span className="edited-pill mono">EDITED</span>}
-                            <span className="edit-prompt">Edit</span>
+                          <svg
+                            width="9"
+                            height="9"
+                            viewBox="0 0 24 24"
+                            fill="currentColor"
+                            className="cue-play-icon"
+                          >
+                            <polygon points="6,4 20,12 6,20" />
+                          </svg>
+                          <span>
+                            {formatTime(seg.start)} – {formatTime(seg.end)}
+                          </span>
+                        </button>
+
+                        {isEditing ? (
+                          <div className="cue-edit-area">
+                            <textarea
+                              rows={Math.max(
+                                2,
+                                Math.ceil(draftText.length / 76)
+                              )}
+                              value={draftText}
+                              disabled={savingId === seg.id}
+                              onChange={(e) => setDraftText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (
+                                  (e.ctrlKey || e.metaKey) &&
+                                  e.key === "Enter"
+                                ) {
+                                  e.preventDefault();
+                                  saveEdit(seg);
+                                } else if (e.key === "Escape") {
+                                  setEditingId(null);
+                                }
+                              }}
+                              autoFocus
+                            />
+                            <div className="cue-edit-footer">
+                              <button
+                                type="button"
+                                className="btn-primary btn-sm"
+                                disabled={savingId === seg.id}
+                                onClick={() => saveEdit(seg)}
+                              >
+                                {savingId === seg.id ? "Saving..." : "Save"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-ghost btn-sm"
+                                disabled={savingId === seg.id}
+                                onClick={() => setEditingId(null)}
+                              >
+                                Cancel
+                              </button>
+                              {seg.edited &&
+                                seg.original_text &&
+                                seg.original_text !== draftText && (
+                                  <button
+                                    type="button"
+                                    className="btn-ghost btn-sm"
+                                    disabled={savingId === seg.id}
+                                    onClick={() =>
+                                      saveEdit(seg, seg.original_text)
+                                    }
+                                  >
+                                    Revert to original
+                                  </button>
+                                )}
+                              <span className="mono shortcut-note">
+                                Ctrl+Enter to save · Esc to cancel
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
+                        ) : (
+                          <div className="cue-content">
+                            <p
+                              className="cue-text"
+                              role="button"
+                              tabIndex={0}
+                              title="Click to edit segment"
+                              onClick={() => startEdit(seg)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  startEdit(seg);
+                                }
+                              }}
+                            >
+                              {highlightMatch(seg.text, searchQuery)}
+                            </p>
+                            <div className="cue-hover-meta">
+                              {seg.edited && (
+                                <span className="edited-pill mono">EDITED</span>
+                              )}
+                              <button
+                                type="button"
+                                className="cue-action-btn"
+                                title="Copy segment"
+                                onClick={() => handleCopyCue(seg)}
+                              >
+                                {copiedCueId === seg.id ? "Copied" : "Copy"}
+                              </button>
+                              <button
+                                type="button"
+                                className="cue-action-btn"
+                                title="Edit segment"
+                                onClick={() => startEdit(seg)}
+                              >
+                                Edit
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
             )}
-          </div>
+
+            {job.segments.length > 0 && (
+              <div className="transcript-footer-hint">
+                <span>
+                  {viewMode === "document"
+                    ? "Click any paragraph to play · Double-click to edit"
+                    : "Click any timestamp or drag the waveform to scrub · Click text to edit inline"}
+                </span>
+                <span>
+                  <span className="kbd">Space</span> Play/Pause &nbsp;
+                  <span className="kbd">←</span>
+                  <span className="kbd">→</span> ±5s &nbsp;
+                  <span className="kbd">M</span> Mute
+                </span>
+              </div>
+            )}
+          </section>
         )}
       </div>
     </div>

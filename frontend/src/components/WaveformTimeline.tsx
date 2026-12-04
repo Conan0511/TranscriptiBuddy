@@ -1,21 +1,37 @@
-import { MouseEvent, useEffect, useRef, useState } from "react";
+import {
+  KeyboardEvent,
+  PointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { formatTime, TranscriptSegment } from "../api";
+import type { ThemeMode } from "../App";
 
 interface Props {
   src: string;
   duration: number;
   currentTime: number;
   segments: TranscriptSegment[];
-  onSeek: (seconds: number) => void;
+  theme: ThemeMode;
+  onSeek: (seconds: number, autoPlay?: boolean) => void;
 }
 
-const NUM_BARS = 140;
+const PEAK_SAMPLES = 160;
+
+function readCssVar(name: string, fallback: string): string {
+  const val = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  return val || fallback;
+}
 
 export default function WaveformTimeline({
   src,
   duration,
   currentTime,
   segments,
+  theme,
   onSeek,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -24,6 +40,27 @@ export default function WaveformTimeline({
   const [decoding, setDecoding] = useState(true);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverX, setHoverX] = useState<number>(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
+
+  // Track container dimensions so canvas stays razor-sharp across all viewports
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      setContainerSize({ w: el.clientWidth, h: el.clientHeight });
+    };
+    updateSize();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(updateSize);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", updateSize);
+    return () => window.removeEventListener("resize", updateSize);
+  }, []);
 
   // Decode actual audio PCM samples in browser for an authentic waveform
   useEffect(() => {
@@ -50,12 +87,13 @@ export default function WaveformTimeline({
           if (cancelled) return;
 
           const ch0 = decoded.getChannelData(0);
-          const ch1 = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : null;
-          const blockSize = Math.max(1, Math.floor(ch0.length / NUM_BARS));
+          const ch1 =
+            decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : null;
+          const blockSize = Math.max(1, Math.floor(ch0.length / PEAK_SAMPLES));
           const rawPeaks: number[] = [];
           let maxAmp = 0.001;
 
-          for (let i = 0; i < NUM_BARS; i++) {
+          for (let i = 0; i < PEAK_SAMPLES; i++) {
             const start = i * blockSize;
             const end = Math.min(ch0.length, start + blockSize);
             let sumSq = 0;
@@ -70,7 +108,6 @@ export default function WaveformTimeline({
               count++;
             }
             const rms = Math.sqrt(sumSq / Math.max(1, count));
-            // Blend RMS & peak for natural podcast waveform contour
             const val = peak * 0.55 + rms * 0.45;
             rawPeaks.push(val);
             if (val > maxAmp) maxAmp = val;
@@ -84,10 +121,9 @@ export default function WaveformTimeline({
           ctx.close().catch(() => {});
         }
       } catch {
-        // Fallback subtle contour if browser cannot decode exotic container codec
         if (!cancelled) {
           setPeaks(
-            Array.from({ length: NUM_BARS }, (_, i) => {
+            Array.from({ length: PEAK_SAMPLES }, (_, i) => {
               const wave =
                 0.22 +
                 0.18 * Math.sin(i * 0.27) +
@@ -108,7 +144,7 @@ export default function WaveformTimeline({
     };
   }, [src]);
 
-  // Draw waveform bars, active segment tint, time ruler, hover cursor, and amber playhead
+  // Draw waveform bars, active segment tint, time ruler, hover cursor, and playhead
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -116,37 +152,55 @@ export default function WaveformTimeline({
     if (!ctx) return;
 
     const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const w = containerSize.w || canvas.clientWidth;
+    const h = containerSize.h || canvas.clientHeight;
     if (w === 0 || h === 0) return;
 
-    if (
-      canvas.width !== Math.floor(w * dpr) ||
-      canvas.height !== Math.floor(h * dpr)
-    ) {
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
+    const targetW = Math.floor(w * dpr);
+    const targetH = Math.floor(h * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const rulerH = 20;
+    const playedStart = readCssVar("--wave-played-start", "#d97706");
+    const playedEnd = readCssVar("--wave-played-end", "#fcd34d");
+    const hoverColor = readCssVar("--wave-hover", "#64708a");
+    const idleColor = readCssVar("--wave-idle", "#333b4d");
+    const decodingColor = readCssVar("--wave-decoding", "#232836");
+    const axisColor = readCssVar("--wave-axis", "rgba(255,255,255,0.065)");
+    const rulerTextColor = readCssVar("--wave-ruler-text", "#7b8499");
+    const cursorColor = readCssVar("--wave-cursor", "rgba(255,255,255,0.35)");
+    const playheadColor = readCssVar("--wave-playhead", "#fbbf24");
+    const playheadGlow = readCssVar(
+      "--wave-playhead-glow",
+      "rgba(251, 191, 36, 0.35)"
+    );
+
+    const rulerH = 22;
     const waveH = h - rulerH;
     const midY = waveH / 2;
     const totalDur = Math.max(0.1, duration);
     const playPct = Math.max(0, Math.min(1, currentTime / totalDur));
     const playX = playPct * w;
 
-    // 1. Subtle center axis line
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
+    const playedGrad = ctx.createLinearGradient(0, 8, 0, waveH - 8);
+    playedGrad.addColorStop(0, playedEnd);
+    playedGrad.addColorStop(0.5, playedStart);
+    playedGrad.addColorStop(1, playedEnd);
+
+    // 1. Center axis line
+    ctx.strokeStyle = axisColor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, midY);
     ctx.lineTo(w, midY);
     ctx.stroke();
 
-    // 2. Highlight active transcript segment region on timeline
+    // 2. Active segment tint & boundary ticks
     for (const seg of segments) {
       const sx = (seg.start / totalDur) * w;
       const ex = (seg.end / totalDur) * w;
@@ -155,70 +209,86 @@ export default function WaveformTimeline({
         currentTime >= seg.start && currentTime <= seg.end + 0.15;
 
       if (isCurrent) {
-        ctx.fillStyle = "rgba(245, 158, 11, 0.11)";
+        ctx.fillStyle =
+          theme === "light"
+            ? "rgba(217, 119, 6, 0.09)"
+            : "rgba(245, 158, 11, 0.11)";
         ctx.fillRect(sx, 0, segW, waveH);
       }
 
-      // Segment boundary tick on top of ruler
       ctx.fillStyle = isCurrent
-        ? "rgba(245, 158, 11, 0.75)"
-        : "rgba(148, 163, 184, 0.25)";
+        ? playheadColor
+        : theme === "light"
+          ? "rgba(100, 116, 139, 0.35)"
+          : "rgba(148, 163, 184, 0.25)";
       ctx.fillRect(sx, waveH - 3, 1.5, 3);
     }
 
-    // 3. Waveform amplitude bars
-    const bars =
-      peaks ??
-      Array.from({ length: NUM_BARS }, () => 0.12);
-    const gap = 2;
-    const barW = Math.max(1.5, (w - gap * (bars.length - 1)) / bars.length);
+    // 3. Downsample bars nicely for narrow viewports so bars stay crisp
+    const targetBars = Math.max(48, Math.min(PEAK_SAMPLES, Math.floor(w / 5.5)));
+    const source = peaks ?? Array.from({ length: PEAK_SAMPLES }, () => 0.12);
+    const bars: number[] = [];
+    for (let i = 0; i < targetBars; i++) {
+      const startIdx = Math.floor((i / targetBars) * source.length);
+      const endIdx = Math.max(
+        startIdx + 1,
+        Math.floor(((i + 1) / targetBars) * source.length)
+      );
+      let maxVal = 0;
+      for (let j = startIdx; j < endIdx; j++) {
+        if (source[j] > maxVal) maxVal = source[j];
+      }
+      bars.push(maxVal);
+    }
+
+    const gap = w < 460 ? 1.5 : 2.2;
+    const barW = Math.max(1.6, (w - gap * (bars.length - 1)) / bars.length);
 
     for (let i = 0; i < bars.length; i++) {
       const x = i * (barW + gap);
       const amp = bars[i];
-      const barH = Math.max(3, amp * (waveH - 14));
+      const barH = Math.max(3, amp * (waveH - 16));
       const y = midY - barH / 2;
 
       const played = x + barW * 0.5 <= playX;
       if (played) {
-        ctx.fillStyle = "#F59E0B";
+        ctx.fillStyle = playedGrad;
       } else if (hoverTime !== null && x <= hoverX) {
-        ctx.fillStyle = "#5B6478";
+        ctx.fillStyle = hoverColor;
       } else {
-        ctx.fillStyle = decoding ? "#2B303D" : "#3A4152";
+        ctx.fillStyle = decoding ? decodingColor : idleColor;
       }
 
       ctx.beginPath();
-      ctx.roundRect(x, y, barW, barH, 1.5);
+      ctx.roundRect(x, y, barW, barH, barW / 2);
       ctx.fill();
     }
 
     // 4. Bottom ruler strip + time ticks
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.strokeStyle = axisColor;
     ctx.beginPath();
     ctx.moveTo(0, waveH);
     ctx.lineTo(w, waveH);
     ctx.stroke();
 
-    const tickCount = Math.min(8, Math.max(3, Math.floor(w / 110)));
-    ctx.fillStyle = "#7D8596";
+    const tickCount = Math.min(8, Math.max(2, Math.floor(w / 115)));
     ctx.font = '500 10px "JetBrains Mono", monospace';
     ctx.textBaseline = "middle";
     for (let i = 0; i <= tickCount; i++) {
       const ratio = i / tickCount;
       const tx = ratio * w;
       const label = formatTime(ratio * totalDur);
-      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillStyle = axisColor;
       ctx.fillRect(tx, waveH, 1, 4);
-      ctx.fillStyle = "#7D8596";
+      ctx.fillStyle = rulerTextColor;
       ctx.textAlign = i === 0 ? "left" : i === tickCount ? "right" : "center";
-      const padX = i === 0 ? 4 : i === tickCount ? -4 : 0;
+      const padX = i === 0 ? 6 : i === tickCount ? -6 : 0;
       ctx.fillText(label, tx + padX, waveH + rulerH / 2 + 1);
     }
 
     // 5. Hover hairline
     if (hoverTime !== null) {
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.strokeStyle = cursorColor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hoverX, 0);
@@ -226,55 +296,117 @@ export default function WaveformTimeline({
       ctx.stroke();
     }
 
-    // 6. Playhead needle + top cap
-    ctx.strokeStyle = "#FBBF24";
-    ctx.lineWidth = 2;
+    // 6. Playhead glow halo + needle + top cap
+    const clampedPlayX = Math.max(2, Math.min(w - 2, playX));
+    ctx.strokeStyle = playheadGlow;
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(playX, 0);
-    ctx.lineTo(playX, waveH);
+    ctx.moveTo(clampedPlayX, 0);
+    ctx.lineTo(clampedPlayX, waveH);
     ctx.stroke();
 
-    ctx.fillStyle = "#FBBF24";
+    ctx.strokeStyle = playheadColor;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(playX, 4, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  }, [peaks, decoding, duration, currentTime, segments, hoverTime, hoverX]);
+    ctx.moveTo(clampedPlayX, 0);
+    ctx.lineTo(clampedPlayX, waveH);
+    ctx.stroke();
 
-  function pointerToTime(e: MouseEvent<HTMLDivElement>): { t: number; x: number } {
+    ctx.fillStyle = playheadColor;
+    ctx.beginPath();
+    ctx.arc(clampedPlayX, 4.5, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+  }, [
+    peaks,
+    decoding,
+    duration,
+    currentTime,
+    segments,
+    hoverTime,
+    hoverX,
+    containerSize,
+    theme,
+  ]);
+
+  function clientXToTime(clientX: number): { t: number; x: number } {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return { t: 0, x: 0 };
-    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
     const t = (x / rect.width) * Math.max(0.1, duration);
     return { t, x };
+  }
+
+  function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    const { t, x } = clientXToTime(e.clientX);
+    setHoverTime(t);
+    setHoverX(x);
+    onSeek(t, false);
+  }
+
+  function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
+    const { t, x } = clientXToTime(e.clientX);
+    setHoverTime(t);
+    setHoverX(x);
+    if (isDragging) {
+      onSeek(t, false);
+    }
+  }
+
+  function handlePointerUp(e: PointerEvent<HTMLDivElement>) {
+    if (!isDragging) return;
+    setIsDragging(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const { t } = clientXToTime(e.clientX);
+    onSeek(t, true);
+  }
+
+  function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      onSeek(Math.max(0, currentTime - 5), false);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      onSeek(Math.min(duration, currentTime + 5), false);
+    }
   }
 
   return (
     <div
       ref={containerRef}
-      className="waveform-stage"
+      className={`waveform-stage ${isDragging ? "dragging" : ""}`}
       role="slider"
       aria-label="Audio waveform timeline"
       aria-valuemin={0}
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(currentTime)}
       tabIndex={0}
-      onClick={(e) => {
-        const { t } = pointerToTime(e);
-        onSeek(t);
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => setIsDragging(false)}
+      onPointerLeave={() => {
+        if (!isDragging) setHoverTime(null);
       }}
-      onMouseMove={(e) => {
-        const { t, x } = pointerToTime(e);
-        setHoverTime(t);
-        setHoverX(x);
-      }}
-      onMouseLeave={() => setHoverTime(null)}
+      onKeyDown={handleKeyDown}
     >
       <canvas ref={canvasRef} className="waveform-timeline-canvas" />
-      {decoding && <span className="waveform-status-pill mono">DECODING WAVEFORM</span>}
+      {decoding && (
+        <span className="waveform-status-pill mono">DECODING WAVEFORM</span>
+      )}
       {hoverTime !== null && (
         <span
           className="waveform-tooltip mono"
-          style={{ left: `${Math.max(26, Math.min(hoverX, (containerRef.current?.clientWidth ?? 300) - 26))}px` }}
+          style={{
+            left: `${Math.max(
+              26,
+              Math.min(hoverX, (containerSize.w || 300) - 26)
+            )}px`,
+          }}
         >
           {formatTime(hoverTime)}
         </span>

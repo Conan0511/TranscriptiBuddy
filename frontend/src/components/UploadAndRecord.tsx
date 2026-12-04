@@ -9,36 +9,59 @@ interface Props {
   onCancel?: () => void;
 }
 
-const LANGUAGE_OPTIONS: { value: LanguageCode; label: string; hint: string }[] = [
+interface LanguageOption {
+  value: LanguageCode;
+  label: string;
+  tag: string;
+  desc: string;
+  engine: string;
+  needsBuzz?: boolean;
+}
+
+const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "multilingual",
-    label: "Multilingual — Cebuano + English + Filipino",
-    hint: "BuzzASR whisper-large-v3 INT8 · auto-switches across languages",
+    label: "Multilingual",
+    tag: "Recommended",
+    desc: "Cebuano, English & Filipino with automatic code-switching",
+    engine: "BuzzASR whisper-large-v3 INT8",
+    needsBuzz: true,
   },
   {
     value: "en",
-    label: "English (High Accuracy)",
-    hint: "faster-whisper large-v3-turbo INT8",
+    label: "English",
+    tag: "High Accuracy",
+    desc: "Clean English interviews, lectures, and voice notes",
+    engine: "faster-whisper large-v3-turbo INT8",
   },
   {
     value: "tl",
-    label: "Filipino / Tagalog (High Accuracy)",
-    hint: "faster-whisper large-v3-turbo INT8",
+    label: "Filipino / Tagalog",
+    tag: "High Accuracy",
+    desc: "Natural Filipino and Tagalog speech recognition",
+    engine: "faster-whisper large-v3-turbo INT8",
   },
   {
     value: "auto",
-    label: "Mixed English + Filipino (Taglish)",
-    hint: "faster-whisper large-v3-turbo INT8 · per-window code-switching",
+    label: "Mixed EN + Filipino",
+    tag: "Taglish",
+    desc: "Per-window code-switching between English and Tagalog",
+    engine: "faster-whisper large-v3-turbo INT8",
   },
   {
     value: "ceb_accurate",
-    label: "Cebuano / Bisaya (High Accuracy)",
-    hint: "BuzzASR whisper-large-v3 INT8",
+    label: "Cebuano / Bisaya",
+    tag: "High Accuracy",
+    desc: "Fine-tuned Whisper Large model for Cebuano speech",
+    engine: "BuzzASR whisper-large-v3 INT8",
+    needsBuzz: true,
   },
   {
     value: "ceb_fast",
-    label: "Cebuano / Bisaya (Fast Draft)",
-    hint: "omniASR-CTC-1B INT8 + Ceb/En lexicon",
+    label: "Cebuano / Bisaya",
+    tag: "Fast Draft",
+    desc: "Quick ONNX CTC pass with Cebuano + English lexicon",
+    engine: "omniASR-CTC-1B INT8",
   },
 ];
 
@@ -50,6 +73,11 @@ function formatBytes(bytes: number): string {
 function fileExtBadge(name: string): string {
   const m = name.match(/\.([^.]+)$/);
   return m ? m[1].toUpperCase().slice(0, 5) : "MEDIA";
+}
+
+function isVideoFile(file: File): boolean {
+  if (file.type.startsWith("video/")) return true;
+  return /\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(file.name);
 }
 
 export default function UploadAndRecord({
@@ -79,15 +107,20 @@ export default function UploadAndRecord({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     setLanguage(buzzAvailable ? "multilingual" : "auto");
   }, [buzzAvailable]);
 
   useEffect(() => {
+    previewUrlRef.current = previewUrl;
+  }, [previewUrl]);
+
+  useEffect(() => {
     return () => {
       stopStreams();
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -139,7 +172,7 @@ export default function UploadAndRecord({
     source.connect(analyser);
 
     const data = new Uint8Array(analyser.frequencyBinCount);
-    const bars = 48;
+    const bars = 44;
 
     const draw = () => {
       rafRef.current = requestAnimationFrame(draw);
@@ -148,7 +181,11 @@ export default function UploadAndRecord({
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      if (w === 0 || h === 0) return;
+      if (
+        canvas.width !== Math.floor(w * dpr) ||
+        canvas.height !== Math.floor(h * dpr)
+      ) {
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
       }
@@ -163,7 +200,6 @@ export default function UploadAndRecord({
         const val = data[i % data.length] / 255;
         const barH = Math.max(4, val * (h - 10));
         const x = i * (barW + gap);
-        // Studio VU meter coloring: emerald -> amber -> peak red
         if (val > 0.78) {
           ctx.fillStyle = "#EF4444";
         } else if (val > 0.35) {
@@ -171,22 +207,29 @@ export default function UploadAndRecord({
         } else if (val > 0.08) {
           ctx.fillStyle = "#22C55E";
         } else {
-          ctx.fillStyle = "#2B3140";
+          ctx.fillStyle = "#3A4254";
         }
         ctx.beginPath();
-        ctx.roundRect(x, midY - barH / 2, barW, barH, 2);
+        ctx.roundRect(x, midY - barH / 2, barW, barH, barW / 2);
         ctx.fill();
       }
     };
     draw();
   }
 
-  function clearSelected() {
-    setSelectedFile(null);
+  function stageFile(file: File | null) {
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
     }
+    setSelectedFile(file);
+    if (file) {
+      setPreviewUrl(URL.createObjectURL(file));
+    }
+  }
+
+  function clearSelected() {
+    stageFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -204,7 +247,7 @@ export default function UploadAndRecord({
     const dropped = e.dataTransfer.files?.[0];
     if (dropped) {
       setError(null);
-      setSelectedFile(dropped);
+      stageFile(dropped);
     }
   }
 
@@ -252,17 +295,20 @@ export default function UploadAndRecord({
       };
 
       recorder.onstop = () => {
-        const mime = recorder.mimeType || (withVideo ? "video/webm" : "audio/webm");
+        const mime =
+          recorder.mimeType || (withVideo ? "video/webm" : "audio/webm");
         const blob = new Blob(chunksRef.current, { type: mime });
-        const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const stamp = new Date()
+          .toISOString()
+          .replace(/[:.]/g, "-")
+          .slice(0, 19);
         const ext = mime.includes("mp4") ? "mp4" : "webm";
         const file = new File(
           [blob],
           `${withVideo ? "video" : "voice"}-recording-${stamp}.${ext}`,
           { type: mime }
         );
-        setSelectedFile(file);
-        setPreviewUrl(URL.createObjectURL(blob));
+        stageFile(file);
         stopStreams();
         setIsRecording(false);
       };
@@ -315,26 +361,26 @@ export default function UploadAndRecord({
       <div className="intake-card">
         <div className="intake-head">
           <div>
-            <div className="intake-kicker mono">NEW TRANSCRIPTION SESSION</div>
+            <div className="intake-kicker mono">New Transcription</div>
             <h1 className="intake-title">Import or record audio &amp; video</h1>
             <p className="intake-desc">
-              Transcribe interviews, lectures, and voice notes locally on CPU with
-              timecoded playback and inline editing.
+              Transcribe interviews, lectures, and voice notes completely offline
+              with interactive waveform playback and inline editing.
             </p>
           </div>
           {onCancel && (
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost btn-sm"
               disabled={isRecording || submitting}
               onClick={onCancel}
             >
-              Back to session
+              Cancel
             </button>
           )}
         </div>
 
-        <div className="mode-switch" role="tablist">
+        <div className="mode-switch" role="tablist" aria-label="Capture source">
           <button
             type="button"
             role="tab"
@@ -343,12 +389,12 @@ export default function UploadAndRecord({
             disabled={isRecording || submitting}
             onClick={() => handleModeSwitch("upload")}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
               <line x1="12" y1="3" x2="12" y2="15" />
             </svg>
-            Upload Media
+            Upload File
           </button>
           <button
             type="button"
@@ -358,7 +404,7 @@ export default function UploadAndRecord({
             disabled={isRecording || submitting}
             onClick={() => handleModeSwitch("record-audio")}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="9" y="2" width="6" height="12" rx="3" />
               <path d="M5 10a7 7 0 0 0 14 0" />
               <line x1="12" y1="19" x2="12" y2="22" />
@@ -373,18 +419,20 @@ export default function UploadAndRecord({
             disabled={isRecording || submitting}
             onClick={() => handleModeSwitch("record-video")}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polygon points="23 7 16 12 23 17 23 7" />
               <rect x="1" y="5" width="15" height="14" rx="2" />
             </svg>
-            Record Camera
+            Record Video
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="intake-form">
           {mode === "upload" ? (
             <div
-              className={`studio-dropzone ${dragActive ? "drag-active" : ""} ${selectedFile ? "has-file" : ""}`}
+              className={`studio-dropzone ${dragActive ? "drag-active" : ""} ${
+                selectedFile ? "has-file" : ""
+              }`}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragActive(true);
@@ -403,49 +451,69 @@ export default function UploadAndRecord({
                 disabled={submitting}
                 onChange={(e) => {
                   setError(null);
-                  setSelectedFile(e.target.files?.[0] ?? null);
+                  stageFile(e.target.files?.[0] ?? null);
                 }}
               />
 
               {!selectedFile ? (
                 <div className="dropzone-body">
                   <div className="wave-emblem" aria-hidden="true">
-                    <span style={{ height: "12px" }} />
+                    <span style={{ height: "10px" }} />
+                    <span style={{ height: "22px" }} />
+                    <span style={{ height: "30px" }} />
+                    <span style={{ height: "16px" }} />
                     <span style={{ height: "24px" }} />
-                    <span style={{ height: "34px" }} />
-                    <span style={{ height: "18px" }} />
-                    <span style={{ height: "28px" }} />
-                    <span style={{ height: "14px" }} />
+                    <span style={{ height: "12px" }} />
                   </div>
                   <p className="dropzone-cta">
                     Drop an audio or video file here, or{" "}
                     <span className="link-amber">browse files</span>
                   </p>
                   <p className="dropzone-sub mono">
-                    MP3 · WAV · M4A · OGG · MP4 · WEBM · MOV · 5–60+ MIN SUPPORTED
+                    MP3 · WAV · M4A · OGG · MP4 · WEBM · MOV · Long files supported
                   </p>
                 </div>
               ) : (
-                <div className="staged-file" onClick={(e) => e.stopPropagation()}>
-                  <div className="staged-left">
-                    <span className="format-badge mono">
-                      {fileExtBadge(selectedFile.name)}
-                    </span>
-                    <div className="staged-meta">
-                      <div className="staged-name">{selectedFile.name}</div>
-                      <div className="staged-size mono">
-                        {formatBytes(selectedFile.size)} · Ready to transcribe
+                <div
+                  className="staged-wrap"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="staged-file">
+                    <div className="staged-left">
+                      <span className="format-badge mono">
+                        {fileExtBadge(selectedFile.name)}
+                      </span>
+                      <div className="staged-meta">
+                        <div className="staged-name">{selectedFile.name}</div>
+                        <div className="staged-size mono">
+                          {formatBytes(selectedFile.size)} · Ready to transcribe
+                        </div>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      disabled={submitting}
+                      onClick={clearSelected}
+                    >
+                      Replace
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm"
-                    disabled={submitting}
-                    onClick={clearSelected}
-                  >
-                    Replace
-                  </button>
+
+                  {previewUrl &&
+                    (isVideoFile(selectedFile) ? (
+                      <video
+                        src={previewUrl}
+                        controls
+                        className="review-media"
+                      />
+                    ) : (
+                      <audio
+                        src={previewUrl}
+                        controls
+                        className="review-media"
+                      />
+                    ))}
                 </div>
               )}
             </div>
@@ -467,7 +535,9 @@ export default function UploadAndRecord({
                       <span className="rec-led" />
                       REC
                     </span>
-                    <span className="rec-clock">{formatTime(recordSeconds)}</span>
+                    <span className="rec-clock">
+                      {formatTime(recordSeconds)}
+                    </span>
                   </div>
                   <canvas ref={canvasRef} className="vu-canvas" />
                   <button
@@ -529,7 +599,7 @@ export default function UploadAndRecord({
                       : "Click to start microphone capture"}
                   </p>
                   <p className="dropzone-sub mono">
-                    16 KHZ SPEECH PIPELINE · STAYS 100% LOCAL ON THIS MACHINE
+                    16 kHz speech pipeline · 100% private on this machine
                   </p>
                 </div>
               )}
@@ -537,47 +607,80 @@ export default function UploadAndRecord({
           )}
 
           <div className="engine-deck">
-            <label htmlFor="language-select" className="engine-label mono">
-              LANGUAGE &amp; TRANSCRIPTION ENGINE
-            </label>
-            <div className="engine-row">
-              <select
-                id="language-select"
-                className="engine-select"
-                value={language}
-                disabled={submitting}
-                onChange={(e) => setLanguage(e.target.value as LanguageCode)}
-              >
-                {LANGUAGE_OPTIONS.map((opt) => {
-                  const needsBuzz =
-                    opt.value === "multilingual" || opt.value === "ceb_accurate";
-                  return (
-                    <option
-                      key={opt.value}
-                      value={opt.value}
-                      disabled={needsBuzz && !buzzAvailable}
-                    >
-                      {opt.label}
-                      {needsBuzz && !buzzAvailable ? " (not installed)" : ""}
-                    </option>
-                  );
-                })}
-              </select>
+            <div className="engine-deck-head">
+              <span className="engine-label">Language &amp; Engine</span>
+              {activeLangMeta && (
+                <span className="intake-engine-summary mono">
+                  {activeLangMeta.engine}
+                </span>
+              )}
+            </div>
+
+            <div
+              className="engine-grid"
+              role="radiogroup"
+              aria-label="Language and transcription engine"
+            >
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const unavailable = Boolean(opt.needsBuzz && !buzzAvailable);
+                const isSelected = language === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    disabled={submitting || unavailable}
+                    className={`engine-option ${isSelected ? "selected" : ""}`}
+                    onClick={() => setLanguage(opt.value)}
+                  >
+                    <div className="engine-option-top">
+                      <span className="engine-option-left">
+                        <span className="radio-dot" aria-hidden="true" />
+                        <span className="engine-option-name">{opt.label}</span>
+                      </span>
+                      <span className="engine-option-tag mono">
+                        {unavailable ? "Not installed" : opt.tag}
+                      </span>
+                    </div>
+                    <span className="engine-option-sub">{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="intake-submit-bar">
+              <span className="intake-engine-summary">
+                {selectedFile
+                  ? `Ready to queue "${selectedFile.name}"`
+                  : "Select or record a media file to enable transcription"}
+              </span>
 
               <button
                 type="submit"
-                className="btn-amber btn-transcribe"
+                className="btn-primary btn-transcribe"
                 disabled={!selectedFile || submitting || isRecording}
               >
-                {submitting ? "Queueing..." : "Start Transcription"}
+                {submitting ? (
+                  "Queueing..."
+                ) : (
+                  <>
+                    Start Transcription
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                      <polyline points="12 5 19 12 12 19" />
+                    </svg>
+                  </>
+                )}
               </button>
             </div>
-            {activeLangMeta && (
-              <span className="engine-hint mono">{activeLangMeta.hint}</span>
-            )}
           </div>
 
-          {error && <div className="alert-error">{error}</div>}
+          {error && (
+            <div className="alert-error" role="alert">
+              {error}
+            </div>
+          )}
         </form>
       </div>
     </div>
