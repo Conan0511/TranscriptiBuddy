@@ -13,10 +13,13 @@ import {
 import TranscriptEditor from "./components/TranscriptEditor";
 import UploadAndRecord from "./components/UploadAndRecord";
 
-function shortDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+function shortLangTag(job: JobSummary): string {
+  const raw = job.detected_language || job.language;
+  if (raw === "ceb/en/fil" || raw === "multilingual") return "MULTI";
+  if (raw.startsWith("ceb")) return "CEB";
+  if (raw === "tl") return "FIL";
+  if (raw === "en") return "EN";
+  return raw.toUpperCase().slice(0, 5);
 }
 
 export default function App() {
@@ -36,7 +39,7 @@ export default function App() {
         return list[0]?.id ?? null;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load recordings");
+      setError(err instanceof Error ? err.message : "Could not load sessions");
     }
   }, []);
 
@@ -45,7 +48,7 @@ export default function App() {
       const detail = await getJob(id);
       setSelectedJob(detail);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load transcript");
+      setError(err instanceof Error ? err.message : "Could not load session");
     }
   }, []);
 
@@ -115,122 +118,155 @@ export default function App() {
   const showingCapture = showCapture || !selectedJob;
 
   return (
-    <div className="studio-shell">
-      <aside className="rail">
-        <div className="rail-top">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span className="brand-name">TranscriptiBuddy</span>
+    <div className="app-frame">
+      {/* Top Studio Bar */}
+      <header className="studio-topbar">
+        <div className="brand-group">
+          <div className="brand-wave" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
           </div>
+          <span className="brand-title">TranscriptiBuddy</span>
+          <span className="brand-tag mono">AUDIO STUDIO</span>
+        </div>
 
+        <div className="topbar-right">
+          <div className="telemetry-pill mono">
+            <span className="led completed" />
+            LOCAL CPU · OFFLINE
+          </div>
           <button
             type="button"
-            className="btn-primary btn-new"
+            className="btn-amber btn-sm"
             onClick={() => setShowCapture(true)}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
-            New Recording
+            New Session
           </button>
         </div>
+      </header>
 
-        <div className="rail-section-label">
-          <span>Library</span>
-          <span className="mono">{jobs.length}</span>
-        </div>
-
-        <div className="rail-list-wrap">
-          {jobs.length === 0 ? (
-            <p className="rail-empty">
-              Your transcripts will appear here. Everything stays stored locally on this machine.
-            </p>
-          ) : (
-            <ul className="rail-list">
-              {jobs.map((job) => {
-                const isSelected = !showingCapture && selectedJobId === job.id;
-                return (
-                  <li
-                    key={job.id}
-                    className={`rail-item ${isSelected ? "selected" : ""}`}
-                  >
-                    <button
-                      type="button"
-                      className="rail-item-btn"
-                      onClick={() => {
-                        setSelectedJobId(job.id);
-                        setShowCapture(false);
-                      }}
-                    >
-                      <div className="rail-item-title" title={job.filename}>
-                        {formatRecordingTitle(job.filename)}
-                      </div>
-                      <div className="rail-item-meta">
-                        <span className={`status-dot ${job.status}`} />
-                        <span>
-                          {job.status === "processing"
-                            ? `${Math.round(job.progress)}%`
-                            : job.status === "queued"
-                              ? "Queued"
-                              : job.duration_seconds !== null
-                                ? formatTime(job.duration_seconds)
-                                : job.status}
-                        </span>
-                        <span className="kicker-sep">·</span>
-                        <span>{shortDate(job.created_at)}</span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      className="rail-delete-btn"
-                      title="Delete recording"
-                      aria-label={`Delete ${job.filename}`}
-                      onClick={() => handleDelete(job.id)}
-                    >
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-                        <line x1="18" y1="6" x2="6" y2="18" />
-                        <line x1="6" y1="6" x2="18" y2="18" />
-                      </svg>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div className="rail-footer">
-          <span className="offline-dot" />
-          <span>Offline · Local CPU</span>
-        </div>
-      </aside>
-
-      <main className="canvas">
-        {error && (
-          <div className="canvas-alert">
-            <span>{error}</span>
-            <button type="button" className="btn-subtle btn-sm" onClick={() => setError(null)}>
-              Dismiss
-            </button>
+      {/* Main Split Workstation */}
+      <div className="studio-body">
+        <aside className="sessions-rail">
+          <div className="rail-header mono">
+            <span>SESSIONS</span>
+            <span className="rail-count">{jobs.length}</span>
           </div>
-        )}
 
-        {showingCapture ? (
-          <div className="capture-scroll">
+          <div className="rail-scroll">
+            {jobs.length === 0 ? (
+              <div className="rail-empty">
+                No audio or video sessions yet. Click <strong>New Session</strong> to upload or record.
+              </div>
+            ) : (
+              <ul className="session-list">
+                {jobs.map((job) => {
+                  const isSelected = !showingCapture && selectedJobId === job.id;
+                  return (
+                    <li
+                      key={job.id}
+                      className={`session-row ${isSelected ? "selected" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="session-select"
+                        onClick={() => {
+                          setSelectedJobId(job.id);
+                          setShowCapture(false);
+                        }}
+                      >
+                        <div className="session-row-top">
+                          <span className="media-type-icon" aria-hidden="true">
+                            {job.media_kind === "video" ? (
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <polygon points="23 7 16 12 23 17 23 7" />
+                                <rect x="1" y="5" width="15" height="14" rx="2" />
+                              </svg>
+                            ) : (
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M2 10v3" />
+                                <path d="M6 6v11" />
+                                <path d="M10 3v18" />
+                                <path d="M14 8v7" />
+                                <path d="M18 5v13" />
+                                <path d="M22 10v3" />
+                              </svg>
+                            )}
+                          </span>
+                          <span className="session-row-name" title={job.filename}>
+                            {formatRecordingTitle(job.filename)}
+                          </span>
+                        </div>
+
+                        <div className="session-row-meta mono">
+                          <span className={`led ${job.status}`} />
+                          <span>
+                            {job.status === "processing"
+                              ? `${Math.round(job.progress)}%`
+                              : job.status === "queued"
+                                ? "QUEUED"
+                                : job.duration_seconds !== null
+                                  ? formatTime(job.duration_seconds)
+                                  : job.status.toUpperCase()}
+                          </span>
+                          <span className="row-lang-tag">{shortLangTag(job)}</span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="session-del-btn"
+                        title="Delete session"
+                        aria-label={`Delete ${job.filename}`}
+                        onClick={() => handleDelete(job.id)}
+                      >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <line x1="18" y1="6" x2="6" y2="18" />
+                          <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </aside>
+
+        <main className="studio-stage">
+          {error && (
+            <div className="stage-alert">
+              <span>{error}</span>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setError(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {showingCapture ? (
             <UploadAndRecord
               buzzAvailable={buzzAvailable}
               onJobCreated={handleJobCreated}
               onCancel={selectedJob ? () => setShowCapture(false) : undefined}
             />
-          </div>
-        ) : (
-          <TranscriptEditor
-            job={selectedJob}
-            onSegmentUpdated={handleSegmentUpdated}
-          />
-        )}
-      </main>
+          ) : (
+            <TranscriptEditor
+              job={selectedJob}
+              onSegmentUpdated={handleSegmentUpdated}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

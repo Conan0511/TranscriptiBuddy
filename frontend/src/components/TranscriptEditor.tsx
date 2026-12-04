@@ -8,6 +8,7 @@ import {
   TranscriptSegment,
   updateSegment,
 } from "../api";
+import WaveformTimeline from "./WaveformTimeline";
 
 interface Props {
   job: JobDetail;
@@ -16,12 +17,20 @@ interface Props {
 
 const SPEED_OPTIONS = [1, 1.25, 1.5, 2];
 
+function formatTimePrecise(seconds: number): string {
+  const s = Math.max(0, seconds);
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(mins).padStart(2, "0")}:${rem.toFixed(1).padStart(4, "0")}`;
+}
+
 export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(job.duration_seconds ?? 0);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [muted, setMuted] = useState(false);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftText, setDraftText] = useState("");
@@ -33,6 +42,7 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
     setCurrentTime(0);
     setMediaDuration(job.duration_seconds ?? 0);
     setPlaybackRate(1);
+    setMuted(false);
     setEditingId(null);
     setDraftText("");
     setEditError(null);
@@ -76,6 +86,12 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
     if (mediaRef.current) mediaRef.current.playbackRate = next;
   }
 
+  function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    if (mediaRef.current) mediaRef.current.muted = next;
+  }
+
   function startEdit(seg: TranscriptSegment) {
     setEditingId(seg.id);
     setDraftText(seg.text);
@@ -97,95 +113,74 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
   }
 
   const totalDur = mediaDuration || job.duration_seconds || 0;
-  const scrubberPct = totalDur > 0 ? Math.min(100, (currentTime / totalDur) * 100) : 0;
+  const src = mediaUrl(job.id);
 
   return (
-    <div className="document-shell">
-      <div className="document-scroll">
-        <article className="manuscript">
-          <header className="manuscript-header">
-            <div className="manuscript-title-row">
-              <div className="manuscript-heading">
-                <div className="manuscript-kicker">
-                  <span className={`status-dot ${job.status}`} />
-                  <span className="kicker-status">{job.status}</span>
-                  {job.detected_language && (
-                    <>
-                      <span className="kicker-sep">·</span>
-                      <span>{job.detected_language.toUpperCase()}</span>
-                    </>
-                  )}
-                  {totalDur > 0 && (
-                    <>
-                      <span className="kicker-sep">·</span>
-                      <span className="mono">{formatTime(totalDur)}</span>
-                    </>
-                  )}
-                </div>
-                <h2 className="manuscript-title" title={job.filename}>
-                  {formatRecordingTitle(job.filename)}
-                </h2>
-                {job.model && (
-                  <p className="manuscript-submeta">
-                    {job.model}
-                    {job.processing_seconds !== null &&
-                      ` · transcribed in ${job.processing_seconds}s`}
-                  </p>
-                )}
-              </div>
+    <div className="workbench-shell">
+      {/* Top Session Bar */}
+      <header className="session-bar">
+        <div className="session-identity">
+          <div className="session-title-line">
+            <h1 className="session-title" title={job.filename}>
+              {formatRecordingTitle(job.filename)}
+            </h1>
+            <span className={`state-badge ${job.status}`}>
+              <span className={`led ${job.status}`} />
+              {job.status}
+            </span>
+          </div>
+          <div className="session-specs mono">
+            <span className="spec-chip">{job.media_kind.toUpperCase()}</span>
+            {job.detected_language && (
+              <span className="spec-chip accent">
+                {job.detected_language.toUpperCase()}
+              </span>
+            )}
+            {job.model && <span className="spec-text">{job.model}</span>}
+            {job.processing_seconds !== null && (
+              <span className="spec-text">· {job.processing_seconds}s</span>
+            )}
+          </div>
+        </div>
 
-              {job.status === "completed" && (
-                <div className="export-bar">
-                  <a
-                    className="btn-subtle"
-                    href={downloadUrl(job.id, true)}
-                    download
-                  >
-                    Download .txt
-                  </a>
-                  <a
-                    className="btn-subtle"
-                    href={downloadUrl(job.id, false)}
-                    download
-                  >
-                    Plain text
-                  </a>
-                </div>
-              )}
-            </div>
-          </header>
+        {job.status === "completed" && (
+          <div className="export-group">
+            <a
+              className="btn-secondary"
+              href={downloadUrl(job.id, true)}
+              download
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              Export .txt (Timestamps)
+            </a>
+            <a
+              className="btn-ghost"
+              href={downloadUrl(job.id, false)}
+              download
+            >
+              Plain .txt
+            </a>
+          </div>
+        )}
+      </header>
 
-          {/* Video canvas when source is video; audio element is hidden and driven by the Studio Transport Dock */}
-          {job.media_kind === "video" ? (
-            <div className="video-stage">
-              <video
-                key={job.id}
-                ref={(el) => {
-                  mediaRef.current = el;
-                }}
-                className="studio-video"
-                src={mediaUrl(job.id)}
-                playsInline
-                onClick={togglePlay}
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
-                onEnded={() => setIsPlaying(false)}
-                onLoadedMetadata={(e) => {
-                  if (Number.isFinite(e.currentTarget.duration)) {
-                    setMediaDuration(e.currentTarget.duration);
-                  }
-                }}
-                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              />
-            </div>
-          ) : (
-            <audio
+      {/* Main Audio/Video Studio Deck — Waveform + Hardware Transport */}
+      <section className="audio-deck">
+        {job.media_kind === "video" ? (
+          <div className="video-monitor">
+            <video
               key={job.id}
               ref={(el) => {
                 mediaRef.current = el;
               }}
-              src={mediaUrl(job.id)}
-              preload="metadata"
+              className="studio-video"
+              src={src}
+              playsInline
+              onClick={togglePlay}
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
               onEnded={() => setIsPlaying(false)}
@@ -196,146 +191,40 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
               }}
               onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
             />
-          )}
+          </div>
+        ) : (
+          <audio
+            key={job.id}
+            ref={(el) => {
+              mediaRef.current = el;
+            }}
+            src={src}
+            preload="metadata"
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
+            onEnded={() => setIsPlaying(false)}
+            onLoadedMetadata={(e) => {
+              if (Number.isFinite(e.currentTarget.duration)) {
+                setMediaDuration(e.currentTarget.duration);
+              }
+            }}
+            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+          />
+        )}
 
-          {(job.status === "queued" || job.status === "processing") && (
-            <div className="processing-banner">
-              <div className="processing-top">
-                <span className="processing-label">
-                  {job.status === "queued"
-                    ? "Queued — waiting for local worker"
-                    : "Transcribing locally on CPU"}
-                </span>
-                <span className="mono processing-pct">
-                  {Math.round(job.progress)}%
-                </span>
-              </div>
-              <div className="progress-rail">
-                <div
-                  className="progress-bar"
-                  style={{ width: `${Math.max(4, Math.min(100, job.progress))}%` }}
-                />
-              </div>
-              <p className="processing-note">
-                You can leave this tab open or queue another recording — progress is saved to SQLite.
-              </p>
-            </div>
-          )}
+        <WaveformTimeline
+          src={src}
+          duration={totalDur}
+          currentTime={currentTime}
+          segments={job.segments}
+          onSeek={(t) => seekTo(t, true)}
+        />
 
-          {job.status === "failed" && (
-            <div className="alert-error">
-              Transcription failed: {job.error || "Unknown error"}
-            </div>
-          )}
-
-          {editError && <div className="alert-error">{editError}</div>}
-
-          {job.status === "completed" && (
-            <section className="manuscript-body">
-              <div className="manuscript-toolbar">
-                <span>
-                  {job.segments.length}{" "}
-                  {job.segments.length === 1 ? "segment" : "segments"}
-                </span>
-                <span>Click a timecode to jump · Click any text to edit</span>
-              </div>
-
-              {job.segments.length === 0 ? (
-                <p className="empty-note">No speech was detected in this recording.</p>
-              ) : (
-                <ol className="transcript-flow">
-                  {job.segments.map((seg) => {
-                    const isActive =
-                      isPlaying &&
-                      currentTime >= seg.start &&
-                      currentTime <= seg.end + 0.15;
-                    const isEditing = editingId === seg.id;
-
-                    return (
-                      <li
-                        key={seg.id}
-                        className={`cue-row ${isActive ? "is-active" : ""} ${isEditing ? "is-editing" : ""}`}
-                      >
-                        <button
-                          type="button"
-                          className="cue-time"
-                          title={`Play from ${formatTime(seg.start)}`}
-                          onClick={() => seekTo(seg.start, true)}
-                        >
-                          {formatTime(seg.start)}
-                        </button>
-
-                        {isEditing ? (
-                          <div className="cue-editor">
-                            <textarea
-                              rows={Math.max(2, Math.ceil(draftText.length / 68))}
-                              value={draftText}
-                              disabled={savingId === seg.id}
-                              onChange={(e) => setDraftText(e.target.value)}
-                              onKeyDown={(e) => {
-                                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                                  e.preventDefault();
-                                  saveEdit(seg);
-                                } else if (e.key === "Escape") {
-                                  setEditingId(null);
-                                }
-                              }}
-                              autoFocus
-                            />
-                            <div className="cue-editor-actions">
-                              <button
-                                type="button"
-                                className="btn-primary btn-sm"
-                                disabled={savingId === seg.id}
-                                onClick={() => saveEdit(seg)}
-                              >
-                                {savingId === seg.id ? "Saving..." : "Save edit"}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-subtle btn-sm"
-                                disabled={savingId === seg.id}
-                                onClick={() => setEditingId(null)}
-                              >
-                                Cancel
-                              </button>
-                              <span className="shortcut-hint">Ctrl+Enter to save</span>
-                            </div>
-                          </div>
-                        ) : (
-                          <div
-                            className="cue-text"
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => startEdit(seg)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                startEdit(seg);
-                              }
-                            }}
-                          >
-                            <span>{seg.text}</span>
-                            {seg.edited && <span className="edited-tag">edited</span>}
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </section>
-          )}
-        </article>
-      </div>
-
-      {/* Sticky Studio Transport Dock */}
-      <footer className="transport-dock">
-        <div className="transport-inner">
-          <div className="transport-controls">
+        <div className="deck-transport">
+          <div className="transport-left">
             <button
               type="button"
-              className="transport-icon-btn"
+              className="deck-btn-sm mono"
               title="Back 5 seconds"
               onClick={() => skipBy(-5)}
             >
@@ -343,24 +232,24 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
             </button>
             <button
               type="button"
-              className="transport-play-btn"
+              className={`deck-play-btn ${isPlaying ? "playing" : ""}`}
               aria-label={isPlaying ? "Pause" : "Play"}
               onClick={togglePlay}
             >
               {isPlaying ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="4" width="4" height="16" rx="1" />
-                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="4" width="4.5" height="16" rx="1" />
+                  <rect x="13.5" y="4" width="4.5" height="16" rx="1" />
                 </svg>
               ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                   <polygon points="6,4 20,12 6,20" />
                 </svg>
               )}
             </button>
             <button
               type="button"
-              className="transport-icon-btn"
+              className="deck-btn-sm mono"
               title="Forward 5 seconds"
               onClick={() => skipBy(5)}
             >
@@ -368,39 +257,190 @@ export default function TranscriptEditor({ job, onSegmentUpdated }: Props) {
             </button>
           </div>
 
-          <span className="transport-time mono">{formatTime(currentTime)}</span>
-
-          <div className="scrubber-wrap">
-            <div className="scrubber-track">
-              <div
-                className="scrubber-fill"
-                style={{ width: `${scrubberPct}%` }}
-              />
-            </div>
-            <input
-              type="range"
-              aria-label="Seek playback"
-              className="scrubber-input"
-              min={0}
-              max={totalDur || 1}
-              step={0.1}
-              value={Math.min(currentTime, totalDur || 1)}
-              onChange={(e) => seekTo(Number(e.target.value), isPlaying)}
-            />
+          <div className="lcd-readout mono">
+            <span className="lcd-current">{formatTimePrecise(currentTime)}</span>
+            <span className="lcd-sep">/</span>
+            <span className="lcd-total">{formatTimePrecise(totalDur)}</span>
           </div>
 
-          <span className="transport-time mono">{formatTime(totalDur)}</span>
-
-          <button
-            type="button"
-            className="speed-btn mono"
-            title="Playback speed"
-            onClick={cycleSpeed}
-          >
-            {playbackRate}x
-          </button>
+          <div className="transport-right">
+            <button
+              type="button"
+              className="deck-btn-sm mono"
+              title="Cycle playback speed"
+              onClick={cycleSpeed}
+            >
+              {playbackRate}x
+            </button>
+            <button
+              type="button"
+              className={`deck-btn-sm ${muted ? "muted" : ""}`}
+              title={muted ? "Unmute" : "Mute"}
+              aria-label={muted ? "Unmute" : "Mute"}
+              onClick={toggleMute}
+            >
+              {muted ? (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </svg>
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </svg>
+              )}
+            </button>
+          </div>
         </div>
-      </footer>
+      </section>
+
+      {/* Scrollable Transcript Workbench */}
+      <div className="transcript-scroll">
+        {(job.status === "queued" || job.status === "processing") && (
+          <div className="status-panel">
+            <div className="status-panel-head">
+              <div className="status-panel-title">
+                <span className="led processing" />
+                <span>
+                  {job.status === "queued"
+                    ? "Queued — waiting for local transcription worker"
+                    : "Transcribing audio locally on CPU..."}
+                </span>
+              </div>
+              <span className="mono status-pct">{Math.round(job.progress)}%</span>
+            </div>
+            <div className="meter-track">
+              <div
+                className="meter-fill"
+                style={{ width: `${Math.max(4, Math.min(100, job.progress))}%` }}
+              />
+            </div>
+            <p className="status-panel-note">
+              Progress is saved automatically to SQLite. You can queue another recording while this runs.
+            </p>
+          </div>
+        )}
+
+        {job.status === "failed" && (
+          <div className="alert-error">
+            Transcription failed: {job.error || "Unknown error"}
+          </div>
+        )}
+
+        {editError && <div className="alert-error">{editError}</div>}
+
+        {job.status === "completed" && (
+          <div className="transcript-panel">
+            <div className="transcript-bar">
+              <span className="mono">
+                TRANSCRIPT · {job.segments.length}{" "}
+                {job.segments.length === 1 ? "CUE" : "CUES"}
+              </span>
+              <span className="transcript-tip">
+                Click any timecode or waveform point to jump · Click text to edit inline
+              </span>
+            </div>
+
+            {job.segments.length === 0 ? (
+              <div className="empty-state">
+                No speech detected in this recording.
+              </div>
+            ) : (
+              <ol className="cue-list">
+                {job.segments.map((seg) => {
+                  const isActive =
+                    isPlaying &&
+                    currentTime >= seg.start &&
+                    currentTime <= seg.end + 0.15;
+                  const isEditing = editingId === seg.id;
+
+                  return (
+                    <li
+                      key={seg.id}
+                      className={`cue-card ${isActive ? "active" : ""} ${isEditing ? "editing" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="cue-stamp mono"
+                        title={`Play from ${formatTime(seg.start)}`}
+                        onClick={() => seekTo(seg.start, true)}
+                      >
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" className="cue-play-icon">
+                          <polygon points="6,4 20,12 6,20" />
+                        </svg>
+                        <span>
+                          {formatTime(seg.start)} – {formatTime(seg.end)}
+                        </span>
+                      </button>
+
+                      {isEditing ? (
+                        <div className="cue-edit-area">
+                          <textarea
+                            rows={Math.max(2, Math.ceil(draftText.length / 72))}
+                            value={draftText}
+                            disabled={savingId === seg.id}
+                            onChange={(e) => setDraftText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                                e.preventDefault();
+                                saveEdit(seg);
+                              } else if (e.key === "Escape") {
+                                setEditingId(null);
+                              }
+                            }}
+                            autoFocus
+                          />
+                          <div className="cue-edit-footer">
+                            <button
+                              type="button"
+                              className="btn-amber btn-sm"
+                              disabled={savingId === seg.id}
+                              onClick={() => saveEdit(seg)}
+                            >
+                              {savingId === seg.id ? "Saving..." : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm"
+                              disabled={savingId === seg.id}
+                              onClick={() => setEditingId(null)}
+                            >
+                              Cancel
+                            </button>
+                            <span className="mono shortcut-note">Ctrl+Enter to save · Esc to cancel</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className="cue-content"
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => startEdit(seg)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              startEdit(seg);
+                            }
+                          }}
+                        >
+                          <p className="cue-text">{seg.text}</p>
+                          <div className="cue-hover-meta">
+                            {seg.edited && <span className="edited-pill mono">EDITED</span>}
+                            <span className="edit-prompt">Edit</span>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
