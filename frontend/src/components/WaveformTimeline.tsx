@@ -166,18 +166,19 @@ export default function WaveformTimeline({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const playedStart = readCssVar("--wave-played-start", "#d97706");
-    const playedEnd = readCssVar("--wave-played-end", "#fcd34d");
-    const hoverColor = readCssVar("--wave-hover", "#64708a");
-    const idleColor = readCssVar("--wave-idle", "#333b4d");
-    const decodingColor = readCssVar("--wave-decoding", "#232836");
-    const axisColor = readCssVar("--wave-axis", "rgba(255,255,255,0.065)");
-    const rulerTextColor = readCssVar("--wave-ruler-text", "#7b8499");
-    const cursorColor = readCssVar("--wave-cursor", "rgba(255,255,255,0.35)");
-    const playheadColor = readCssVar("--wave-playhead", "#fbbf24");
+    const playedStart = readCssVar("--wave-played-start", "#f97316");
+    const playedMid = readCssVar("--wave-played-mid", "#f59e0b");
+    const playedEnd = readCssVar("--wave-played-end", "#fde047");
+    const hoverColor = readCssVar("--wave-hover", "#7c8bb0");
+    const idleColor = readCssVar("--wave-idle", "#475372");
+    const decodingColor = readCssVar("--wave-decoding", "#2b334a");
+    const axisColor = readCssVar("--wave-axis", "rgba(148,163,198,0.12)");
+    const rulerTextColor = readCssVar("--wave-ruler-text", "#8491ad");
+    const cursorColor = readCssVar("--wave-cursor", "rgba(255,255,255,0.42)");
+    const playheadColor = readCssVar("--wave-playhead", "#fde047");
     const playheadGlow = readCssVar(
       "--wave-playhead-glow",
-      "rgba(251, 191, 36, 0.35)"
+      "rgba(249, 115, 22, 0.42)"
     );
 
     const rulerH = 22;
@@ -187,10 +188,10 @@ export default function WaveformTimeline({
     const playPct = Math.max(0, Math.min(1, currentTime / totalDur));
     const playX = playPct * w;
 
-    const playedGrad = ctx.createLinearGradient(0, 8, 0, waveH - 8);
+    const playedGrad = ctx.createLinearGradient(0, 6, 0, waveH - 6);
     playedGrad.addColorStop(0, playedEnd);
-    playedGrad.addColorStop(0.5, playedStart);
-    playedGrad.addColorStop(1, playedEnd);
+    playedGrad.addColorStop(0.5, playedMid);
+    playedGrad.addColorStop(1, playedStart);
 
     // 1. Center axis line
     ctx.strokeStyle = axisColor;
@@ -272,7 +273,7 @@ export default function WaveformTimeline({
     ctx.stroke();
 
     const tickCount = Math.min(8, Math.max(2, Math.floor(w / 115)));
-    ctx.font = '500 10px "JetBrains Mono", monospace';
+    ctx.font = '500 10px "IBM Plex Mono", monospace';
     ctx.textBaseline = "middle";
     for (let i = 0; i <= tickCount; i++) {
       const ratio = i / tickCount;

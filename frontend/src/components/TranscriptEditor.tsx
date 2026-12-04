@@ -14,6 +14,7 @@ import WaveformTimeline from "./WaveformTimeline";
 interface Props {
   job: JobDetail;
   theme: ThemeMode;
+  onPlayingChange?: (playing: boolean) => void;
   onSegmentUpdated: (segment: TranscriptSegment) => void;
 }
 
@@ -39,14 +40,40 @@ function formatSrtTime(seconds: number): string {
   ).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
 }
 
-function shortEngineLabel(model: string | null): string | null {
-  if (!model) return null;
+function shortEngineLabel(model: string | null): string {
+  if (!model) return "Local CPU";
   const lower = model.toLowerCase();
   if (lower.includes("buzzasr")) return "BuzzASR Large";
   if (lower.includes("omni")) return "OmniASR 1B";
-  if (lower.includes("turbo")) return "Whisper Large Turbo";
+  if (lower.includes("turbo")) return "Whisper Turbo";
   if (lower.includes("whisper")) return "Whisper";
   return model.split("(")[0].trim();
+}
+
+function languageTileMeta(
+  rawLang: string | null
+): { title: string; sub: string; color: "amber" | "sky" | "rose" | "emerald" | "violet" } {
+  const raw = (rawLang || "").toLowerCase();
+  if (raw === "ceb/en/fil" || raw === "multilingual") {
+    return { title: "Multilingual", sub: "CEB · EN · FIL", color: "amber" };
+  }
+  if (raw === "tl" || raw === "fil") {
+    return { title: "Filipino", sub: "Tagalog", color: "rose" };
+  }
+  if (raw === "en") {
+    return { title: "English", sub: "EN Speech", color: "sky" };
+  }
+  if (raw.startsWith("ceb")) {
+    return { title: "Cebuano", sub: "Bisaya", color: "emerald" };
+  }
+  if (raw === "auto") {
+    return { title: "Taglish", sub: "EN + Filipino", color: "violet" };
+  }
+  return {
+    title: raw ? raw.toUpperCase() : "Auto",
+    sub: "Detected speech",
+    color: "amber",
+  };
 }
 
 function highlightMatch(text: string, query: string): ReactNode {
@@ -68,6 +95,7 @@ function highlightMatch(text: string, query: string): ReactNode {
 export default function TranscriptEditor({
   job,
   theme,
+  onPlayingChange,
   onSegmentUpdated,
 }: Props) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
@@ -106,6 +134,16 @@ export default function TranscriptEditor({
     setSearchQuery("");
     setExportOpen(false);
   }, [job.id]);
+
+  useEffect(() => {
+    onPlayingChange?.(isPlaying);
+  }, [isPlaying, onPlayingChange]);
+
+  useEffect(() => {
+    return () => {
+      onPlayingChange?.(false);
+    };
+  }, [onPlayingChange]);
 
   useEffect(() => {
     if (job.duration_seconds && !mediaDuration) {
@@ -335,15 +373,20 @@ export default function TranscriptEditor({
     setExportOpen(false);
   }
 
+  const langTile = languageTileMeta(job.detected_language || job.language);
   const engineLabel = shortEngineLabel(job.model);
   const src = mediaUrl(job.id);
 
   return (
     <div className="workbench-scroll">
-      <div className="workbench-container">
+      <div className="workbench-container" key={job.id}>
         {/* Editorial Document Header */}
         <header className="doc-header">
           <div className="doc-header-main">
+            <div className="doc-eyebrow mono">
+              <span>{job.media_kind === "video" ? "Video Session" : "Audio Session"}</span>
+              {editedCount > 0 && <span>· {editedCount} edited</span>}
+            </div>
             <div className="doc-title-row">
               <h1 className="doc-title" title={job.filename}>
                 {formatRecordingTitle(job.filename)}
@@ -352,45 +395,6 @@ export default function TranscriptEditor({
                 <span className={`led ${job.status}`} />
                 {job.status}
               </span>
-            </div>
-
-            <div className="insights-strip">
-              {job.detected_language && (
-                <span className="insight-pill accent mono">
-                  {job.detected_language.toUpperCase()}
-                </span>
-              )}
-              {totalDur > 0 && (
-                <span className="insight-pill mono">
-                  <strong>{formatTime(totalDur)}</strong>
-                </span>
-              )}
-              {job.status === "completed" && (
-                <span className="insight-pill">
-                  <strong>{wordCount}</strong>{" "}
-                  {wordCount === 1 ? "word" : "words"}
-                </span>
-              )}
-              {job.status === "completed" && speakingWpm !== null && (
-                <span className="insight-pill">
-                  <strong>~{speakingWpm}</strong> WPM
-                </span>
-              )}
-              {engineLabel && (
-                <span
-                  className="insight-pill"
-                  title={job.model ?? undefined}
-                >
-                  {engineLabel}
-                  {job.processing_seconds !== null &&
-                    ` · ${job.processing_seconds.toFixed(1)}s`}
-                </span>
-              )}
-              {editedCount > 0 && (
-                <span className="insight-pill">
-                  <strong>{editedCount}</strong> edited
-                </span>
-              )}
             </div>
           </div>
 
@@ -477,8 +481,119 @@ export default function TranscriptEditor({
           )}
         </header>
 
+        {/* Luminous 4-Tile Bento Studio Metrics */}
+        <section className="bento-metrics" aria-label="Session overview">
+          <div className={`metric-tile ${langTile.color}`}>
+            <div className="metric-icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="2" y1="12" x2="22" y2="12" />
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+              </svg>
+            </div>
+            <div className="metric-text">
+              <span className="metric-label">Language</span>
+              <span className="metric-value">{langTile.title}</span>
+              <span className="metric-sub mono">{langTile.sub}</span>
+            </div>
+          </div>
+
+          <div className="metric-tile amber">
+            <div className="metric-icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+            </div>
+            <div className="metric-text">
+              <span className="metric-label">Duration</span>
+              <span className="metric-value mono">
+                {totalDur > 0 ? formatTime(totalDur) : "--:--"}
+              </span>
+              <span className="metric-sub">
+                {job.media_kind === "video" ? "Video track" : "Audio track"}
+              </span>
+            </div>
+          </div>
+
+          <div className="metric-tile sky">
+            <div className="metric-icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+              </svg>
+            </div>
+            <div className="metric-text">
+              <span className="metric-label">Transcript</span>
+              <span className="metric-value">
+                {job.status === "completed"
+                  ? `${wordCount} ${wordCount === 1 ? "word" : "words"}`
+                  : `${Math.round(job.progress)}%`}
+              </span>
+              <span className="metric-sub mono">
+                {job.status === "completed"
+                  ? `${speakingWpm ? `~${speakingWpm} WPM · ` : ""}${job.segments.length} ${
+                      job.segments.length === 1 ? "cue" : "cues"
+                    }`
+                  : "In progress"}
+              </span>
+            </div>
+          </div>
+
+          <div className="metric-tile violet" title={job.model ?? undefined}>
+            <div className="metric-icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <rect x="9" y="9" width="6" height="6" />
+                <line x1="9" y1="1" x2="9" y2="4" />
+                <line x1="15" y1="1" x2="15" y2="4" />
+                <line x1="9" y1="20" x2="9" y2="23" />
+                <line x1="15" y1="20" x2="15" y2="23" />
+                <line x1="20" y1="9" x2="23" y2="9" />
+                <line x1="20" y1="14" x2="23" y2="14" />
+                <line x1="1" y1="9" x2="4" y2="9" />
+                <line x1="1" y1="14" x2="4" y2="14" />
+              </svg>
+            </div>
+            <div className="metric-text">
+              <span className="metric-label">Engine</span>
+              <span className="metric-value">{engineLabel}</span>
+              <span className="metric-sub mono">
+                {job.processing_seconds !== null
+                  ? `Ran in ${job.processing_seconds.toFixed(1)}s`
+                  : "Local CPU"}
+              </span>
+            </div>
+          </div>
+        </section>
+
         {/* Signature Floating Audio / Video Studio Card */}
         <section className="player-card" aria-label="Media player">
+          <div className="player-card-top">
+            <div className={`player-badge ${isPlaying ? "playing" : ""}`}>
+              {isPlaying ? (
+                <>
+                  <span className="eq-bars" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <span>Now Playing</span>
+                </>
+              ) : (
+                <>
+                  <span className="led completed" />
+                  <span>Waveform Timeline · Drag to scrub</span>
+                </>
+              )}
+            </div>
+            <span className="player-file-hint mono" title={job.filename}>
+              {job.filename}
+            </span>
+          </div>
+
           {job.media_kind === "video" ? (
             <div className="video-monitor">
               <video
@@ -697,7 +812,7 @@ export default function TranscriptEditor({
                     }`}
                     onClick={() => setViewMode("cues")}
                   >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
                       <line x1="8" y1="6" x2="21" y2="6" />
                       <line x1="8" y1="12" x2="21" y2="12" />
                       <line x1="8" y1="18" x2="21" y2="18" />
@@ -719,7 +834,7 @@ export default function TranscriptEditor({
                       setViewMode("document");
                     }}
                   >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                       <polyline points="14 2 14 8 20 8" />
                       <line x1="16" y1="13" x2="8" y2="13" />
@@ -730,8 +845,8 @@ export default function TranscriptEditor({
                 </div>
 
                 {searchQuery.trim() && (
-                  <span className="insight-pill mono">
-                    <strong>{filteredSegments.length}</strong>{" "}
+                  <span className="match-pill mono">
+                    {filteredSegments.length}{" "}
                     {filteredSegments.length === 1 ? "match" : "matches"}
                   </span>
                 )}
@@ -806,7 +921,13 @@ export default function TranscriptEditor({
                     return (
                       <p
                         key={seg.id}
-                        ref={isActive ? (el) => { activeCueRef.current = el; } : undefined}
+                        ref={
+                          isActive
+                            ? (el) => {
+                                activeCueRef.current = el;
+                              }
+                            : undefined
+                        }
                         className={`doc-paragraph ${isActive ? "active" : ""}`}
                         title="Click to play from here · Double-click to edit"
                         onClick={() => seekTo(seg.start, true)}
@@ -831,7 +952,13 @@ export default function TranscriptEditor({
                     return (
                       <li
                         key={seg.id}
-                        ref={isActive ? (el) => { activeCueRef.current = el; } : undefined}
+                        ref={
+                          isActive
+                            ? (el) => {
+                                activeCueRef.current = el;
+                              }
+                            : undefined
+                        }
                         className={`cue-card ${isActive ? "active" : ""} ${
                           isEditing ? "editing" : ""
                         }`}

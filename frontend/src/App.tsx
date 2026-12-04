@@ -11,7 +11,7 @@ import {
   TranscriptSegment,
 } from "./api";
 import TranscriptEditor from "./components/TranscriptEditor";
-import UploadAndRecord from "./components/UploadAndRecord";
+import UploadAndRecord, { CaptureInputMode } from "./components/UploadAndRecord";
 
 export type ThemeMode = "dark" | "light";
 
@@ -21,7 +21,19 @@ function shortLangTag(job: JobSummary): string {
   if (raw.startsWith("ceb")) return "CEB";
   if (raw === "tl") return "FIL";
   if (raw === "en") return "EN";
+  if (raw === "auto") return "MIX";
   return raw.toUpperCase().slice(0, 5);
+}
+
+export function langToneClass(rawLang: string | null | undefined): string {
+  const raw = (rawLang || "").toLowerCase();
+  if (raw === "ceb/en/fil" || raw === "multilingual") return "lang-multi";
+  if (raw === "ceb_fast") return "lang-cebfast";
+  if (raw.startsWith("ceb")) return "lang-ceb";
+  if (raw === "tl" || raw === "fil") return "lang-fil";
+  if (raw === "en") return "lang-en";
+  if (raw === "auto") return "lang-taglish";
+  return "lang-multi";
 }
 
 function getInitialTheme(): ThemeMode {
@@ -42,6 +54,9 @@ export default function App() {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<JobDetail | null>(null);
   const [showCapture, setShowCapture] = useState(false);
+  const [captureInitialMode, setCaptureInitialMode] =
+    useState<CaptureInputMode>("upload");
+  const [playingJobId, setPlayingJobId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sessionQuery, setSessionQuery] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -51,7 +66,7 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", theme === "light" ? "#f8f7f4" : "#0a0b0e");
+      meta.setAttribute("content", theme === "light" ? "#f7f6f2" : "#0b0d14");
     }
     try {
       window.localStorage.setItem("tbuddy-theme", theme);
@@ -122,6 +137,13 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
 
+  function openCapture(mode: CaptureInputMode = "upload") {
+    setCaptureInitialMode(mode);
+    setShowCapture(true);
+    setPlayingJobId(null);
+    setDrawerOpen(false);
+  }
+
   function handleJobCreated(job: JobDetail) {
     setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)]);
     setSelectedJobId(job.id);
@@ -147,6 +169,7 @@ export default function App() {
     try {
       await deleteJob(jobId);
       setConfirmDeleteId(null);
+      if (playingJobId === jobId) setPlayingJobId(null);
       setJobs((prev) => {
         const next = prev.filter((j) => j.id !== jobId);
         if (selectedJobId === jobId) {
@@ -172,11 +195,15 @@ export default function App() {
     });
   }, [jobs, sessionQuery]);
 
+  const totalLibraryDuration = useMemo(() => {
+    return jobs.reduce((sum, j) => sum + (j.duration_seconds ?? 0), 0);
+  }, [jobs]);
+
   const showingCapture = showCapture || !selectedJob;
 
   return (
     <div className="app-frame">
-      {/* Compact Mobile Header (hidden on desktop where sidebar owns navigation) */}
+      {/* Compact Mobile Header */}
       <header className="mobile-topbar">
         <div className="mobile-topbar-left">
           <button
@@ -235,10 +262,7 @@ export default function App() {
             className="btn-primary btn-sm"
             aria-label="New transcription"
             disabled={showingCapture}
-            onClick={() => {
-              setShowCapture(true);
-              setDrawerOpen(false);
-            }}
+            onClick={() => openCapture("upload")}
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
               <line x1="12" y1="5" x2="12" y2="19" />
@@ -277,7 +301,7 @@ export default function App() {
               </div>
               <div className="brand-text-col">
                 <span className="brand-title">TranscriptiBuddy</span>
-                <span className="brand-sub">Offline Studio</span>
+                <span className="brand-sub">Offline Voice Studio</span>
               </div>
             </button>
 
@@ -314,18 +338,31 @@ export default function App() {
                 type="button"
                 className="btn-primary rail-new-btn"
                 disabled={showingCapture}
-                onClick={() => {
-                  setShowCapture(true);
-                  setDrawerOpen(false);
-                }}
+                onClick={() => openCapture("upload")}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <line x1="12" y1="5" x2="12" y2="19" />
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
                 New Transcription
               </button>
             )}
+          </div>
+
+          {/* Mini Studio Overview Tiles */}
+          <div className="rail-stats-grid" aria-label="Library overview">
+            <div className="rail-stat-tile">
+              <span className="rail-stat-val mono">{jobs.length}</span>
+              <span className="rail-stat-lbl">
+                {jobs.length === 1 ? "Recording" : "Recordings"}
+              </span>
+            </div>
+            <div className="rail-stat-tile">
+              <span className="rail-stat-val mono">
+                {formatTime(totalLibraryDuration)}
+              </span>
+              <span className="rail-stat-lbl">Total Audio</span>
+            </div>
           </div>
 
           <div className="rail-section-head">
@@ -374,18 +411,24 @@ export default function App() {
               <ul className="session-list">
                 {filteredJobs.map((job) => {
                   const isSelected = !showingCapture && selectedJobId === job.id;
+                  const isPlayingNow = isSelected && playingJobId === job.id;
                   const isConfirming = confirmDeleteId === job.id;
                   const isActiveWork =
                     job.status === "queued" || job.status === "processing";
+                  const tone = langToneClass(job.detected_language || job.language);
 
                   return (
                     <li
                       key={job.id}
-                      className={`session-row ${isSelected ? "selected" : ""}`}
+                      className={`session-row ${tone} ${
+                        isSelected ? "selected" : ""
+                      }`}
                     >
                       {isConfirming ? (
                         <div className="session-confirm-bar">
-                          <span className="session-confirm-text">Delete session?</span>
+                          <span className="session-confirm-text">
+                            Delete session?
+                          </span>
                           <div className="session-confirm-actions">
                             <button
                               type="button"
@@ -397,7 +440,10 @@ export default function App() {
                             <button
                               type="button"
                               className="btn-ghost btn-sm"
-                              style={{ padding: "0.22rem 0.5rem", fontSize: "0.72rem" }}
+                              style={{
+                                padding: "0.24rem 0.5rem",
+                                fontSize: "0.72rem",
+                              }}
                               onClick={() => setConfirmDeleteId(null)}
                             >
                               Cancel
@@ -417,14 +463,23 @@ export default function App() {
                             }}
                           >
                             <div className="session-row-top">
-                              <span className="media-icon-badge" aria-hidden="true">
-                                {job.media_kind === "video" ? (
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <span
+                                className="media-icon-badge"
+                                aria-hidden="true"
+                              >
+                                {isPlayingNow ? (
+                                  <span className="eq-bars">
+                                    <span />
+                                    <span />
+                                    <span />
+                                  </span>
+                                ) : job.media_kind === "video" ? (
+                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
                                     <polygon points="23 7 16 12 23 17 23 7" />
                                     <rect x="1" y="5" width="15" height="14" rx="2" />
                                   </svg>
                                 ) : (
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                                     <path d="M2 10v3" />
                                     <path d="M6 6v11" />
                                     <path d="M10 3v18" />
@@ -434,7 +489,10 @@ export default function App() {
                                   </svg>
                                 )}
                               </span>
-                              <span className="session-row-name" title={job.filename}>
+                              <span
+                                className="session-row-name"
+                                title={job.filename}
+                              >
                                 {formatRecordingTitle(job.filename)}
                               </span>
                             </div>
@@ -450,14 +508,26 @@ export default function App() {
                                       ? formatTime(job.duration_seconds)
                                       : job.status.toUpperCase()}
                               </span>
-                              <span className="row-lang-tag">{shortLangTag(job)}</span>
+                              {job.segment_count !== undefined &&
+                                job.status === "completed" && (
+                                  <span>
+                                    · {job.segment_count}{" "}
+                                    {job.segment_count === 1 ? "cue" : "cues"}
+                                  </span>
+                                )}
+                              <span className="row-lang-tag">
+                                {shortLangTag(job)}
+                              </span>
                             </div>
 
                             {isActiveWork && (
                               <div className="session-mini-progress">
                                 <span
                                   style={{
-                                    width: `${Math.max(6, Math.min(100, job.progress))}%`,
+                                    width: `${Math.max(
+                                      6,
+                                      Math.min(100, job.progress)
+                                    )}%`,
                                   }}
                                 />
                               </div>
@@ -484,6 +554,41 @@ export default function App() {
                   );
                 })}
               </ul>
+            )}
+
+            {/* Quick Capture Tile inside Sidebar */}
+            {!showingCapture && (
+              <div className="rail-quick-card">
+                <div className="rail-quick-title">Quick Capture</div>
+                <div className="rail-quick-sub">
+                  Add a voice note, interview, or video for local transcription.
+                </div>
+                <div className="rail-quick-actions">
+                  <button
+                    type="button"
+                    className="rail-quick-btn"
+                    onClick={() => openCapture("upload")}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="17 8 12 3 7 8" />
+                      <line x1="12" y1="3" x2="12" y2="15" />
+                    </svg>
+                    Upload
+                  </button>
+                  <button
+                    type="button"
+                    className="rail-quick-btn"
+                    onClick={() => openCapture("record-audio")}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <rect x="9" y="2" width="6" height="12" rx="3" />
+                      <path d="M5 10a7 7 0 0 0 14 0" />
+                    </svg>
+                    Record Mic
+                  </button>
+                </div>
+              </div>
             )}
           </div>
 
@@ -552,6 +657,8 @@ export default function App() {
 
           {showingCapture ? (
             <UploadAndRecord
+              key={captureInitialMode}
+              initialMode={captureInitialMode}
               buzzAvailable={buzzAvailable}
               onJobCreated={handleJobCreated}
               onCancel={selectedJob ? () => setShowCapture(false) : undefined}
@@ -560,6 +667,9 @@ export default function App() {
             <TranscriptEditor
               job={selectedJob}
               theme={theme}
+              onPlayingChange={(playing) =>
+                setPlayingJobId(playing ? selectedJob.id : null)
+              }
               onSegmentUpdated={handleSegmentUpdated}
             />
           )}

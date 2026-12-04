@@ -1,9 +1,10 @@
 import { DragEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { createJob, formatTime, JobDetail, LanguageCode } from "../api";
 
-type InputMode = "upload" | "record-audio" | "record-video";
+export type CaptureInputMode = "upload" | "record-audio" | "record-video";
 
 interface Props {
+  initialMode?: CaptureInputMode;
   buzzAvailable: boolean;
   onJobCreated: (job: JobDetail) => void;
   onCancel?: () => void;
@@ -11,6 +12,8 @@ interface Props {
 
 interface LanguageOption {
   value: LanguageCode;
+  code: string;
+  tone: string;
   label: string;
   tag: string;
   desc: string;
@@ -21,6 +24,8 @@ interface LanguageOption {
 const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "multilingual",
+    code: "MULTI",
+    tone: "lang-multi",
     label: "Multilingual",
     tag: "Recommended",
     desc: "Cebuano, English & Filipino with automatic code-switching",
@@ -29,6 +34,8 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   },
   {
     value: "en",
+    code: "EN",
+    tone: "lang-en",
     label: "English",
     tag: "High Accuracy",
     desc: "Clean English interviews, lectures, and voice notes",
@@ -36,6 +43,8 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   },
   {
     value: "tl",
+    code: "FIL",
+    tone: "lang-fil",
     label: "Filipino / Tagalog",
     tag: "High Accuracy",
     desc: "Natural Filipino and Tagalog speech recognition",
@@ -43,6 +52,8 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   },
   {
     value: "auto",
+    code: "MIX",
+    tone: "lang-taglish",
     label: "Mixed EN + Filipino",
     tag: "Taglish",
     desc: "Per-window code-switching between English and Tagalog",
@@ -50,6 +61,8 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   },
   {
     value: "ceb_accurate",
+    code: "CEB",
+    tone: "lang-ceb",
     label: "Cebuano / Bisaya",
     tag: "High Accuracy",
     desc: "Fine-tuned Whisper Large model for Cebuano speech",
@@ -58,6 +71,8 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   },
   {
     value: "ceb_fast",
+    code: "FAST",
+    tone: "lang-cebfast",
     label: "Cebuano / Bisaya",
     tag: "Fast Draft",
     desc: "Quick ONNX CTC pass with Cebuano + English lexicon",
@@ -81,11 +96,12 @@ function isVideoFile(file: File): boolean {
 }
 
 export default function UploadAndRecord({
+  initialMode = "upload",
   buzzAvailable,
   onJobCreated,
   onCancel,
 }: Props) {
-  const [mode, setMode] = useState<InputMode>("upload");
+  const [mode, setMode] = useState<CaptureInputMode>(initialMode);
   const [language, setLanguage] = useState<LanguageCode>(
     buzzAvailable ? "multilingual" : "auto"
   );
@@ -233,7 +249,7 @@ export default function UploadAndRecord({
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  function handleModeSwitch(next: InputMode) {
+  function handleModeSwitch(next: CaptureInputMode) {
     if (isRecording) return;
     setError(null);
     clearSelected();
@@ -631,12 +647,16 @@ export default function UploadAndRecord({
                     role="radio"
                     aria-checked={isSelected}
                     disabled={submitting || unavailable}
-                    className={`engine-option ${isSelected ? "selected" : ""}`}
+                    className={`engine-option ${opt.tone} ${
+                      isSelected ? "selected" : ""
+                    }`}
                     onClick={() => setLanguage(opt.value)}
                   >
                     <div className="engine-option-top">
                       <span className="engine-option-left">
-                        <span className="radio-dot" aria-hidden="true" />
+                        <span className="engine-code-badge mono">
+                          {opt.code}
+                        </span>
                         <span className="engine-option-name">{opt.label}</span>
                       </span>
                       <span className="engine-option-tag mono">
