@@ -50,30 +50,45 @@ function shortEngineLabel(model: string | null): string {
   return model.split("(")[0].trim();
 }
 
-function languageTileMeta(
+function languageHeroMeta(
   rawLang: string | null
-): { title: string; sub: string; color: "amber" | "sky" | "rose" | "emerald" | "violet" } {
+): { hero: string; sub: string } {
   const raw = (rawLang || "").toLowerCase();
   if (raw === "ceb/en/fil" || raw === "multilingual") {
-    return { title: "Multilingual", sub: "CEB · EN · FIL", color: "amber" };
+    return { hero: "MULTI", sub: "Cebuano · English · Filipino" };
   }
   if (raw === "tl" || raw === "fil") {
-    return { title: "Filipino", sub: "Tagalog", color: "rose" };
+    return { hero: "FIL", sub: "Filipino / Tagalog" };
   }
   if (raw === "en") {
-    return { title: "English", sub: "EN Speech", color: "sky" };
+    return { hero: "EN", sub: "English High Accuracy" };
   }
   if (raw.startsWith("ceb")) {
-    return { title: "Cebuano", sub: "Bisaya", color: "emerald" };
+    return { hero: "CEB", sub: "Cebuano / Bisaya" };
   }
   if (raw === "auto") {
-    return { title: "Taglish", sub: "EN + Filipino", color: "violet" };
+    return { hero: "MIX", sub: "English + Filipino Taglish" };
   }
   return {
-    title: raw ? raw.toUpperCase() : "Auto",
+    hero: raw ? raw.toUpperCase().slice(0, 5) : "AUTO",
     sub: "Detected speech",
-    color: "amber",
   };
+}
+
+function splitTitleParts(formatted: string): [string, string | null] {
+  const dotIdx = formatted.indexOf("·");
+  if (dotIdx !== -1) {
+    return [
+      formatted.slice(0, dotIdx).trim(),
+      formatted.slice(dotIdx + 1).trim(),
+    ];
+  }
+  const words = formatted.trim().split(/\s+/);
+  if (words.length >= 3) {
+    const mid = Math.ceil(words.length / 2);
+    return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
+  }
+  return [formatted, null];
 }
 
 function highlightMatch(text: string, query: string): ReactNode {
@@ -373,163 +388,174 @@ export default function TranscriptEditor({
     setExportOpen(false);
   }
 
-  const langTile = languageTileMeta(job.detected_language || job.language);
+  const formattedTitle = formatRecordingTitle(job.filename);
+  const [titlePrimary, titleSecondary] = splitTitleParts(formattedTitle);
+  const langHero = languageHeroMeta(job.detected_language || job.language);
   const engineLabel = shortEngineLabel(job.model);
   const src = mediaUrl(job.id);
 
   return (
     <div className="workbench-scroll">
       <div className="workbench-container" key={job.id}>
-        {/* Editorial Document Header */}
-        <header className="doc-header">
-          <div className="doc-header-main">
-            <div className="doc-eyebrow mono">
-              <span>{job.media_kind === "video" ? "Video Session" : "Audio Session"}</span>
-              {editedCount > 0 && <span>· {editedCount} edited</span>}
-            </div>
-            <div className="doc-title-row">
-              <h1 className="doc-title" title={job.filename}>
-                {formatRecordingTitle(job.filename)}
-              </h1>
-              <span className={`state-badge ${job.status}`}>
-                <span className={`led ${job.status}`} />
-                {job.status}
-              </span>
-            </div>
+        {/* [01/03] Session Overview & Architectural Bento Metrics */}
+        <section className="section-block" aria-label="Session overview">
+          <div className="section-rule">
+            <span>
+              {job.media_kind === "video" ? "Video Session" : "Audio Session"}
+              {editedCount > 0 ? ` · ${editedCount} Edited` : ""}
+            </span>
+            <span className="section-index">[01/03]</span>
           </div>
 
-          {job.status === "completed" && (
-            <div className="export-group">
-              <button
-                type="button"
-                className={`btn-secondary ${copiedAll ? "active-state" : ""}`}
-                disabled={job.segments.length === 0}
-                onClick={handleCopyAll}
-              >
-                {copiedAll ? (
-                  <>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="9" y="9" width="13" height="13" rx="2" />
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                    </svg>
-                    Copy Text
-                  </>
-                )}
-              </button>
-
-              <div className="export-menu-wrap" ref={exportWrapRef}>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  aria-haspopup="menu"
-                  aria-expanded={exportOpen}
-                  onClick={() => setExportOpen((v) => !v)}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  Export
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <polyline points="6 9 12 15 18 9" />
-                  </svg>
-                </button>
-
-                {exportOpen && (
-                  <div className="export-dropdown" role="menu">
-                    <a
-                      className="export-item"
-                      role="menuitem"
-                      href={downloadUrl(job.id, true)}
-                      download
-                      onClick={() => setExportOpen(false)}
-                    >
-                      <span>With Timestamps</span>
-                      <span className="export-item-ext mono">.TXT</span>
-                    </a>
-                    <a
-                      className="export-item"
-                      role="menuitem"
-                      href={downloadUrl(job.id, false)}
-                      download
-                      onClick={() => setExportOpen(false)}
-                    >
-                      <span>Plain Transcript</span>
-                      <span className="export-item-ext mono">.TXT</span>
-                    </a>
-                    <button
-                      type="button"
-                      className="export-item"
-                      role="menuitem"
-                      onClick={handleDownloadSrt}
-                    >
-                      <span>Subtitles</span>
-                      <span className="export-item-ext mono">.SRT</span>
-                    </button>
-                  </div>
-                )}
+          <header className="doc-header">
+            <div className="doc-header-main">
+              <div className="doc-title-row">
+                <h1 className="doc-title" title={job.filename}>
+                  <span>{titlePrimary}</span>
+                  {titleSecondary && (
+                    <span className="doc-title-muted"> · {titleSecondary}</span>
+                  )}
+                </h1>
+                <span className={`state-badge ${job.status}`}>
+                  <span className={`led ${job.status}`} />
+                  {job.status}
+                </span>
               </div>
             </div>
-          )}
-        </header>
 
-        {/* Luminous 4-Tile Bento Studio Metrics */}
-        <section className="bento-metrics" aria-label="Session overview">
-          <div className={`metric-tile ${langTile.color}`}>
-            <div className="metric-icon-box" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="2" y1="12" x2="22" y2="12" />
-                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-              </svg>
-            </div>
-            <div className="metric-text">
-              <span className="metric-label">Language</span>
-              <span className="metric-value">{langTile.title}</span>
-              <span className="metric-sub mono">{langTile.sub}</span>
-            </div>
-          </div>
+            {job.status === "completed" && (
+              <div className="export-group">
+                <button
+                  type="button"
+                  className={`btn-secondary ${copiedAll ? "active-state" : ""}`}
+                  disabled={job.segments.length === 0}
+                  onClick={handleCopyAll}
+                >
+                  {copiedAll ? (
+                    <>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <rect x="9" y="9" width="13" height="13" rx="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                      Copy Text
+                    </>
+                  )}
+                </button>
 
-          <div className="metric-tile amber">
-            <div className="metric-icon-box" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
+                <div className="export-menu-wrap" ref={exportWrapRef}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    aria-haspopup="menu"
+                    aria-expanded={exportOpen}
+                    onClick={() => setExportOpen((v) => !v)}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Export
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+
+                  {exportOpen && (
+                    <div className="export-dropdown" role="menu">
+                      <a
+                        className="export-item"
+                        role="menuitem"
+                        href={downloadUrl(job.id, true)}
+                        download
+                        onClick={() => setExportOpen(false)}
+                      >
+                        <span>With Timestamps</span>
+                        <span className="export-item-ext mono">.TXT</span>
+                      </a>
+                      <a
+                        className="export-item"
+                        role="menuitem"
+                        href={downloadUrl(job.id, false)}
+                        download
+                        onClick={() => setExportOpen(false)}
+                      >
+                        <span>Plain Transcript</span>
+                        <span className="export-item-ext mono">.TXT</span>
+                      </a>
+                      <button
+                        type="button"
+                        className="export-item"
+                        role="menuitem"
+                        onClick={handleDownloadSrt}
+                      >
+                        <span>Subtitles</span>
+                        <span className="export-item-ext mono">.SRT</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </header>
+
+          {/* Shared-Border Architectural Bento Grid with Gradient Numerals */}
+          <div className="bento-metrics">
+            <div className="metric-tile">
+              <div className="metric-top">
+                <span className="metric-label">Language</span>
+                <span className="metric-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="2" y1="12" x2="22" y2="12" />
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                  </svg>
+                </span>
+              </div>
+              <span className="metric-hero-val">{langHero.hero}</span>
+              <span className="metric-sub">{langHero.sub}</span>
             </div>
-            <div className="metric-text">
-              <span className="metric-label">Duration</span>
-              <span className="metric-value mono">
+
+            <div className="metric-tile">
+              <div className="metric-top">
+                <span className="metric-label">Duration</span>
+                <span className="metric-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                </span>
+              </div>
+              <span className="metric-hero-val mono">
                 {totalDur > 0 ? formatTime(totalDur) : "--:--"}
               </span>
               <span className="metric-sub">
                 {job.media_kind === "video" ? "Video track" : "Audio track"}
               </span>
             </div>
-          </div>
 
-          <div className="metric-tile sky">
-            <div className="metric-icon-box" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-              </svg>
-            </div>
-            <div className="metric-text">
-              <span className="metric-label">Transcript</span>
-              <span className="metric-value">
+            <div className="metric-tile">
+              <div className="metric-top">
+                <span className="metric-label">Words</span>
+                <span className="metric-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" y1="13" x2="8" y2="13" />
+                    <line x1="16" y1="17" x2="8" y2="17" />
+                  </svg>
+                </span>
+              </div>
+              <span className="metric-hero-val mono">
                 {job.status === "completed"
-                  ? `${wordCount} ${wordCount === 1 ? "word" : "words"}`
+                  ? wordCount
                   : `${Math.round(job.progress)}%`}
               </span>
               <span className="metric-sub mono">
@@ -537,214 +563,227 @@ export default function TranscriptEditor({
                   ? `${speakingWpm ? `~${speakingWpm} WPM · ` : ""}${job.segments.length} ${
                       job.segments.length === 1 ? "cue" : "cues"
                     }`
-                  : "In progress"}
+                  : "Transcribing locally"}
               </span>
             </div>
-          </div>
 
-          <div className="metric-tile violet" title={job.model ?? undefined}>
-            <div className="metric-icon-box" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="4" y="4" width="16" height="16" rx="2" />
-                <rect x="9" y="9" width="6" height="6" />
-                <line x1="9" y1="1" x2="9" y2="4" />
-                <line x1="15" y1="1" x2="15" y2="4" />
-                <line x1="9" y1="20" x2="9" y2="23" />
-                <line x1="15" y1="20" x2="15" y2="23" />
-                <line x1="20" y1="9" x2="23" y2="9" />
-                <line x1="20" y1="14" x2="23" y2="14" />
-                <line x1="1" y1="9" x2="4" y2="9" />
-                <line x1="1" y1="14" x2="4" y2="14" />
-              </svg>
-            </div>
-            <div className="metric-text">
-              <span className="metric-label">Engine</span>
-              <span className="metric-value">{engineLabel}</span>
-              <span className="metric-sub mono">
+            <div className="metric-tile" title={job.model ?? undefined}>
+              <div className="metric-top">
+                <span className="metric-label">Engine</span>
+                <span className="metric-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <rect x="4" y="4" width="16" height="16" rx="2" />
+                    <rect x="9" y="9" width="6" height="6" />
+                    <line x1="9" y1="1" x2="9" y2="4" />
+                    <line x1="15" y1="1" x2="15" y2="4" />
+                    <line x1="9" y1="20" x2="9" y2="23" />
+                    <line x1="15" y1="20" x2="15" y2="23" />
+                  </svg>
+                </span>
+              </div>
+              <span className="metric-hero-val mono">
                 {job.processing_seconds !== null
-                  ? `Ran in ${job.processing_seconds.toFixed(1)}s`
-                  : "Local CPU"}
+                  ? `${job.processing_seconds.toFixed(1)}s`
+                  : "CPU"}
               </span>
+              <span className="metric-sub">{engineLabel}</span>
             </div>
           </div>
         </section>
 
-        {/* Signature Floating Audio / Video Studio Card */}
-        <section className="player-card" aria-label="Media player">
-          <div className="player-card-top">
-            <div className={`player-badge ${isPlaying ? "playing" : ""}`}>
-              {isPlaying ? (
-                <>
-                  <span className="eq-bars" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  <span>Now Playing</span>
-                </>
-              ) : (
-                <>
-                  <span className="led completed" />
-                  <span>Waveform Timeline · Drag to scrub</span>
-                </>
-              )}
-            </div>
-            <span className="player-file-hint mono" title={job.filename}>
-              {job.filename}
-            </span>
+        {/* [02/03] Waveform Timeline & Transport Deck */}
+        <section className="section-block" aria-label="Media player">
+          <div className="section-rule">
+            <span>Waveform Timeline</span>
+            <span className="section-index">[02/03]</span>
           </div>
 
-          {job.media_kind === "video" ? (
-            <div className="video-monitor">
-              <video
-                key={job.id}
-                ref={(el) => {
-                  mediaRef.current = el;
-                }}
-                className="studio-video"
-                src={src}
-                playsInline
-                onClick={togglePlay}
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
-                onEnded={() => setIsPlaying(false)}
-                onLoadedMetadata={(e) => {
-                  if (Number.isFinite(e.currentTarget.duration)) {
-                    setMediaDuration(e.currentTarget.duration);
-                  }
-                }}
-                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              />
-            </div>
-          ) : (
-            <audio
-              key={job.id}
-              ref={(el) => {
-                mediaRef.current = el;
-              }}
-              src={src}
-              preload="metadata"
-              onPlay={() => setIsPlaying(true)}
-              onPause={() => setIsPlaying(false)}
-              onEnded={() => setIsPlaying(false)}
-              onLoadedMetadata={(e) => {
-                if (Number.isFinite(e.currentTarget.duration)) {
-                  setMediaDuration(e.currentTarget.duration);
-                }
-              }}
-              onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            />
-          )}
-
-          <WaveformTimeline
-            src={src}
-            duration={totalDur}
-            currentTime={currentTime}
-            segments={job.segments}
-            theme={theme}
-            onSeek={(t, play) => seekTo(t, play ?? true)}
-          />
-
-          <div className="deck-transport">
-            <div className="transport-left">
-              <button
-                type="button"
-                className="deck-icon-btn mono"
-                aria-label="Rewind 5 seconds"
-                title="Back 5 seconds (Left arrow)"
-                onClick={() => skipBy(-5)}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-                  <polyline points="1 4 1 10 7 10" />
-                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-                </svg>
-                5s
-              </button>
-
-              <button
-                type="button"
-                className={`deck-play-btn ${isPlaying ? "playing" : ""}`}
-                aria-label={isPlaying ? "Pause" : "Play"}
-                title={isPlaying ? "Pause (Space)" : "Play (Space)"}
-                onClick={togglePlay}
-              >
+          <div className="player-card">
+            <div className="player-card-top">
+              <div className={`player-badge ${isPlaying ? "playing" : ""}`}>
                 {isPlaying ? (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
-                    <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
-                  </svg>
+                  <>
+                    <span className="eq-bars" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                    <span>Now Playing</span>
+                  </>
                 ) : (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="7,4 20,12 7,20" />
-                  </svg>
+                  <>
+                    <span className="led completed" />
+                    <span>Interactive Scrubbing · Click or Drag</span>
+                  </>
                 )}
-              </button>
-
-              <button
-                type="button"
-                className="deck-icon-btn mono"
-                aria-label="Forward 5 seconds"
-                title="Forward 5 seconds (Right arrow)"
-                onClick={() => skipBy(5)}
-              >
-                5s
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-                  <polyline points="23 4 23 10 17 10" />
-                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                </svg>
-              </button>
-            </div>
-
-            <div className="timecode-pill mono">
-              <span className="lcd-current">
-                {formatTimePrecise(currentTime)}
+              </div>
+              <span className="player-file-hint mono" title={job.filename}>
+                {job.filename}
               </span>
-              <span className="lcd-sep">/</span>
-              <span className="lcd-total">{formatTimePrecise(totalDur)}</span>
             </div>
 
-            <div className="transport-right">
-              <button
-                type="button"
-                className="deck-icon-btn mono"
-                title="Cycle playback speed"
-                onClick={cycleSpeed}
-              >
-                {playbackRate}×
-              </button>
-
-              <div className="volume-control">
-                <button
-                  type="button"
-                  className={`deck-icon-btn ${muted ? "muted" : ""}`}
-                  title={muted ? "Unmute (M)" : "Mute (M)"}
-                  aria-label={muted ? "Unmute" : "Mute"}
-                  onClick={toggleMute}
-                >
-                  {muted || volume === 0 ? (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                      <line x1="23" y1="9" x2="17" y2="15" />
-                      <line x1="17" y1="9" x2="23" y2="15" />
-                    </svg>
-                  ) : (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                    </svg>
-                  )}
-                </button>
-                <input
-                  type="range"
-                  className="volume-slider"
-                  aria-label="Volume"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={muted ? 0 : volume}
-                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+            <div className="player-body">
+              {job.media_kind === "video" ? (
+                <div className="video-monitor">
+                  <video
+                    key={job.id}
+                    ref={(el) => {
+                      mediaRef.current = el;
+                    }}
+                    className="studio-video"
+                    src={src}
+                    playsInline
+                    onClick={togglePlay}
+                    onPlay={() => setIsPlaying(true)}
+                    onPause={() => setIsPlaying(false)}
+                    onEnded={() => setIsPlaying(false)}
+                    onLoadedMetadata={(e) => {
+                      if (Number.isFinite(e.currentTarget.duration)) {
+                        setMediaDuration(e.currentTarget.duration);
+                      }
+                    }}
+                    onTimeUpdate={(e) =>
+                      setCurrentTime(e.currentTarget.currentTime)
+                    }
+                  />
+                </div>
+              ) : (
+                <audio
+                  key={job.id}
+                  ref={(el) => {
+                    mediaRef.current = el;
+                  }}
+                  src={src}
+                  preload="metadata"
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => setIsPlaying(false)}
+                  onLoadedMetadata={(e) => {
+                    if (Number.isFinite(e.currentTarget.duration)) {
+                      setMediaDuration(e.currentTarget.duration);
+                    }
+                  }}
+                  onTimeUpdate={(e) =>
+                    setCurrentTime(e.currentTarget.currentTime)
+                  }
                 />
+              )}
+
+              <WaveformTimeline
+                src={src}
+                duration={totalDur}
+                currentTime={currentTime}
+                segments={job.segments}
+                theme={theme}
+                onSeek={(t, play) => seekTo(t, play ?? true)}
+              />
+
+              <div className="deck-transport">
+                <div className="transport-left">
+                  <button
+                    type="button"
+                    className="deck-icon-btn mono"
+                    aria-label="Rewind 5 seconds"
+                    title="Back 5 seconds (Left arrow)"
+                    onClick={() => skipBy(-5)}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                      <polyline points="1 4 1 10 7 10" />
+                      <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                    </svg>
+                    5s
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`deck-play-btn ${isPlaying ? "playing" : ""}`}
+                    aria-label={isPlaying ? "Pause" : "Play"}
+                    title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                    onClick={togglePlay}
+                  >
+                    {isPlaying ? (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="4" width="4.5" height="16" rx="1" />
+                        <rect x="13.5" y="4" width="4.5" height="16" rx="1" />
+                      </svg>
+                    ) : (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="7,4 20,12 7,20" />
+                      </svg>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="deck-icon-btn mono"
+                    aria-label="Forward 5 seconds"
+                    title="Forward 5 seconds (Right arrow)"
+                    onClick={() => skipBy(5)}
+                  >
+                    5s
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                      <polyline points="23 4 23 10 17 10" />
+                      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div className="timecode-pill mono">
+                  <span className="lcd-current">
+                    {formatTimePrecise(currentTime)}
+                  </span>
+                  <span className="lcd-sep">/</span>
+                  <span className="lcd-total">
+                    {formatTimePrecise(totalDur)}
+                  </span>
+                </div>
+
+                <div className="transport-right">
+                  <button
+                    type="button"
+                    className="deck-icon-btn mono"
+                    title="Cycle playback speed"
+                    onClick={cycleSpeed}
+                  >
+                    {playbackRate}×
+                  </button>
+
+                  <div className="volume-control">
+                    <button
+                      type="button"
+                      className={`deck-icon-btn ${muted ? "muted" : ""}`}
+                      title={muted ? "Unmute (M)" : "Mute (M)"}
+                      aria-label={muted ? "Unmute" : "Mute"}
+                      onClick={toggleMute}
+                    >
+                      {muted || volume === 0 ? (
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                          <line x1="23" y1="9" x2="17" y2="15" />
+                          <line x1="17" y1="9" x2="23" y2="15" />
+                        </svg>
+                      ) : (
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                        </svg>
+                      )}
+                    </button>
+                    <input
+                      type="range"
+                      className="volume-slider"
+                      aria-label="Volume"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={muted ? 0 : volume}
+                      onChange={(e) =>
+                        handleVolumeChange(Number(e.target.value))
+                      }
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -793,9 +832,14 @@ export default function TranscriptEditor({
           </div>
         )}
 
-        {/* Editorial Transcript Section */}
+        {/* [03/03] Transcript Workbench */}
         {job.status === "completed" && (
-          <section className="transcript-section" aria-label="Transcript">
+          <section className="section-block" aria-label="Transcript">
+            <div className="section-rule">
+              <span>Transcript Workbench</span>
+              <span className="section-index">[03/03]</span>
+            </div>
+
             <div className="transcript-toolbar">
               <div className="toolbar-left">
                 <div
@@ -812,15 +856,7 @@ export default function TranscriptEditor({
                     }`}
                     onClick={() => setViewMode("cues")}
                   >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-                      <line x1="8" y1="6" x2="21" y2="6" />
-                      <line x1="8" y1="12" x2="21" y2="12" />
-                      <line x1="8" y1="18" x2="21" y2="18" />
-                      <line x1="3" y1="6" x2="3.01" y2="6" />
-                      <line x1="3" y1="12" x2="3.01" y2="12" />
-                      <line x1="3" y1="18" x2="3.01" y2="18" />
-                    </svg>
-                    Cues
+                    /Cues
                   </button>
                   <button
                     type="button"
@@ -834,13 +870,7 @@ export default function TranscriptEditor({
                       setViewMode("document");
                     }}
                   >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                      <line x1="16" y1="13" x2="8" y2="13" />
-                      <line x1="16" y1="17" x2="8" y2="17" />
-                    </svg>
-                    Document
+                    /Document
                   </button>
                 </div>
 

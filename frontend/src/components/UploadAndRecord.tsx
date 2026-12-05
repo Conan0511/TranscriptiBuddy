@@ -13,7 +13,6 @@ interface Props {
 interface LanguageOption {
   value: LanguageCode;
   code: string;
-  tone: string;
   label: string;
   tag: string;
   desc: string;
@@ -25,7 +24,6 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "multilingual",
     code: "MULTI",
-    tone: "lang-multi",
     label: "Multilingual",
     tag: "Recommended",
     desc: "Cebuano, English & Filipino with automatic code-switching",
@@ -35,7 +33,6 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "en",
     code: "EN",
-    tone: "lang-en",
     label: "English",
     tag: "High Accuracy",
     desc: "Clean English interviews, lectures, and voice notes",
@@ -44,7 +41,6 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "tl",
     code: "FIL",
-    tone: "lang-fil",
     label: "Filipino / Tagalog",
     tag: "High Accuracy",
     desc: "Natural Filipino and Tagalog speech recognition",
@@ -53,7 +49,6 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "auto",
     code: "MIX",
-    tone: "lang-taglish",
     label: "Mixed EN + Filipino",
     tag: "Taglish",
     desc: "Per-window code-switching between English and Tagalog",
@@ -62,7 +57,6 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "ceb_accurate",
     code: "CEB",
-    tone: "lang-ceb",
     label: "Cebuano / Bisaya",
     tag: "High Accuracy",
     desc: "Fine-tuned Whisper Large model for Cebuano speech",
@@ -72,7 +66,6 @@ const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "ceb_fast",
     code: "FAST",
-    tone: "lang-cebfast",
     label: "Cebuano / Bisaya",
     tag: "Fast Draft",
     desc: "Quick ONNX CTC pass with Cebuano + English lexicon",
@@ -217,16 +210,16 @@ export default function UploadAndRecord({
         const barH = Math.max(4, val * (h - 10));
         const x = i * (barW + gap);
         if (val > 0.78) {
-          ctx.fillStyle = "#EF4444";
+          ctx.fillStyle = "#FB7185";
         } else if (val > 0.35) {
-          ctx.fillStyle = "#F59E0B";
+          ctx.fillStyle = "#C4B5FD";
         } else if (val > 0.08) {
-          ctx.fillStyle = "#22C55E";
+          ctx.fillStyle = "#8B5CF6";
         } else {
-          ctx.fillStyle = "#3A4254";
+          ctx.fillStyle = "#2F244D";
         }
         ctx.beginPath();
-        ctx.roundRect(x, midY - barH / 2, barW, barH, barW / 2);
+        ctx.roundRect(x, midY - barH / 2, barW, barH, 1.5);
         ctx.fill();
       }
     };
@@ -374,14 +367,21 @@ export default function UploadAndRecord({
 
   return (
     <div className="intake-container">
-      <div className="intake-card">
+      <div className="intake-shell">
+        <div className="section-rule">
+          <span>New Transcription · Capture Source</span>
+          <span className="section-index">[01/02]</span>
+        </div>
+
         <div className="intake-head">
           <div>
-            <div className="intake-kicker mono">New Transcription</div>
-            <h1 className="intake-title">Import or record audio &amp; video</h1>
+            <h1 className="intake-title">
+              <span>Import or record</span>{" "}
+              <span className="doc-title-muted">audio &amp; video</span>
+            </h1>
             <p className="intake-desc">
               Transcribe interviews, lectures, and voice notes completely offline
-              with interactive waveform playback and inline editing.
+              with synced waveform playback and inline editing.
             </p>
           </div>
           {onCancel && (
@@ -396,54 +396,54 @@ export default function UploadAndRecord({
           )}
         </div>
 
-        <div className="mode-switch" role="tablist" aria-label="Capture source">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "upload"}
-            className={`mode-btn ${mode === "upload" ? "active" : ""}`}
-            disabled={isRecording || submitting}
-            onClick={() => handleModeSwitch("upload")}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" y1="3" x2="12" y2="15" />
-            </svg>
-            Upload File
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "record-audio"}
-            className={`mode-btn ${mode === "record-audio" ? "active" : ""}`}
-            disabled={isRecording || submitting}
-            onClick={() => handleModeSwitch("record-audio")}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="9" y="2" width="6" height="12" rx="3" />
-              <path d="M5 10a7 7 0 0 0 14 0" />
-              <line x1="12" y1="19" x2="12" y2="22" />
-            </svg>
-            Record Mic
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "record-video"}
-            className={`mode-btn ${mode === "record-video" ? "active" : ""}`}
-            disabled={isRecording || submitting}
-            onClick={() => handleModeSwitch("record-video")}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polygon points="23 7 16 12 23 17 23 7" />
-              <rect x="1" y="5" width="15" height="14" rx="2" />
-            </svg>
-            Record Video
-          </button>
-        </div>
-
         <form onSubmit={handleSubmit} className="intake-form">
+          <div className="mode-switch" role="tablist" aria-label="Capture source">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "upload"}
+              className={`mode-btn ${mode === "upload" ? "active" : ""}`}
+              disabled={isRecording || submitting}
+              onClick={() => handleModeSwitch("upload")}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              /Upload File
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "record-audio"}
+              className={`mode-btn ${mode === "record-audio" ? "active" : ""}`}
+              disabled={isRecording || submitting}
+              onClick={() => handleModeSwitch("record-audio")}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10a7 7 0 0 0 14 0" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
+              /Record Mic
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "record-video"}
+              className={`mode-btn ${mode === "record-video" ? "active" : ""}`}
+              disabled={isRecording || submitting}
+              onClick={() => handleModeSwitch("record-video")}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polygon points="23 7 16 12 23 17 23 7" />
+                <rect x="1" y="5" width="15" height="14" rx="2" />
+              </svg>
+              /Record Video
+            </button>
+          </div>
+
           {mode === "upload" ? (
             <div
               className={`studio-dropzone ${dragActive ? "drag-active" : ""} ${
@@ -473,20 +473,23 @@ export default function UploadAndRecord({
 
               {!selectedFile ? (
                 <div className="dropzone-body">
-                  <div className="wave-emblem" aria-hidden="true">
-                    <span style={{ height: "10px" }} />
-                    <span style={{ height: "22px" }} />
-                    <span style={{ height: "30px" }} />
-                    <span style={{ height: "16px" }} />
-                    <span style={{ height: "24px" }} />
-                    <span style={{ height: "12px" }} />
+                  <div className="star-node-emblem" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                      <path
+                        d="M12 2.5L14.3 9.7L21.5 12L14.3 14.3L12 21.5L9.7 14.3L2.5 12L9.7 9.7L12 2.5Z"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinejoin="round"
+                        fill="rgba(167, 139, 250, 0.2)"
+                      />
+                    </svg>
                   </div>
                   <p className="dropzone-cta">
                     Drop an audio or video file here, or{" "}
-                    <span className="link-amber">browse files</span>
+                    <span className="link-violet">browse files</span>
                   </p>
                   <p className="dropzone-sub mono">
-                    MP3 · WAV · M4A · OGG · MP4 · WEBM · MOV · Long files supported
+                    MP3 · WAV · M4A · OGG · MP4 · WEBM · MOV · LONG FILES SUPPORTED
                   </p>
                 </div>
               ) : (
@@ -615,7 +618,7 @@ export default function UploadAndRecord({
                       : "Click to start microphone capture"}
                   </p>
                   <p className="dropzone-sub mono">
-                    16 kHz speech pipeline · 100% private on this machine
+                    16 KHZ SPEECH PIPELINE · 100% PRIVATE ON THIS MACHINE
                   </p>
                 </div>
               )}
@@ -623,13 +626,12 @@ export default function UploadAndRecord({
           )}
 
           <div className="engine-deck">
-            <div className="engine-deck-head">
-              <span className="engine-label">Language &amp; Engine</span>
-              {activeLangMeta && (
-                <span className="intake-engine-summary mono">
-                  {activeLangMeta.engine}
-                </span>
-              )}
+            <div className="section-rule">
+              <span>
+                Language &amp; Engine
+                {activeLangMeta ? ` · ${activeLangMeta.engine}` : ""}
+              </span>
+              <span className="section-index">[02/02]</span>
             </div>
 
             <div
@@ -647,22 +649,16 @@ export default function UploadAndRecord({
                     role="radio"
                     aria-checked={isSelected}
                     disabled={submitting || unavailable}
-                    className={`engine-option ${opt.tone} ${
-                      isSelected ? "selected" : ""
-                    }`}
+                    className={`engine-option ${isSelected ? "selected" : ""}`}
                     onClick={() => setLanguage(opt.value)}
                   >
                     <div className="engine-option-top">
-                      <span className="engine-option-left">
-                        <span className="engine-code-badge mono">
-                          {opt.code}
-                        </span>
-                        <span className="engine-option-name">{opt.label}</span>
-                      </span>
+                      <span className="engine-code-grad mono">{opt.code}</span>
                       <span className="engine-option-tag mono">
                         {unavailable ? "Not installed" : opt.tag}
                       </span>
                     </div>
+                    <span className="engine-option-name">{opt.label}</span>
                     <span className="engine-option-sub">{opt.desc}</span>
                   </button>
                 );
@@ -670,10 +666,10 @@ export default function UploadAndRecord({
             </div>
 
             <div className="intake-submit-bar">
-              <span className="intake-engine-summary">
+              <span className="intake-engine-summary mono">
                 {selectedFile
-                  ? `Ready to queue "${selectedFile.name}"`
-                  : "Select or record a media file to enable transcription"}
+                  ? `READY: ${selectedFile.name}`
+                  : "SELECT OR RECORD A MEDIA FILE TO START"}
               </span>
 
               <button
@@ -686,7 +682,7 @@ export default function UploadAndRecord({
                 ) : (
                   <>
                     Start Transcription
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                       <line x1="5" y1="12" x2="19" y2="12" />
                       <polyline points="12 5 19 12 12 19" />
                     </svg>

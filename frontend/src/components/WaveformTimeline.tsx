@@ -166,19 +166,20 @@ export default function WaveformTimeline({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const playedStart = readCssVar("--wave-played-start", "#f97316");
-    const playedMid = readCssVar("--wave-played-mid", "#f59e0b");
-    const playedEnd = readCssVar("--wave-played-end", "#fde047");
-    const hoverColor = readCssVar("--wave-hover", "#7c8bb0");
-    const idleColor = readCssVar("--wave-idle", "#475372");
-    const decodingColor = readCssVar("--wave-decoding", "#2b334a");
-    const axisColor = readCssVar("--wave-axis", "rgba(148,163,198,0.12)");
-    const rulerTextColor = readCssVar("--wave-ruler-text", "#8491ad");
-    const cursorColor = readCssVar("--wave-cursor", "rgba(255,255,255,0.42)");
-    const playheadColor = readCssVar("--wave-playhead", "#fde047");
+    const playedStart = readCssVar("--wave-played-start", "#6d28d9");
+    const playedMid = readCssVar("--wave-played-mid", "#8b5cf6");
+    const playedEnd = readCssVar("--wave-played-end", "#e9d5ff");
+    const hoverColor = readCssVar("--wave-hover", "#6c5a99");
+    const idleColor = readCssVar("--wave-idle", "#362957");
+    const decodingColor = readCssVar("--wave-decoding", "#221938");
+    const axisColor = readCssVar("--wave-axis", "rgba(167,139,250,0.15)");
+    const gridColor = readCssVar("--wave-grid", "rgba(139,92,246,0.08)");
+    const rulerTextColor = readCssVar("--wave-ruler-text", "#7e759c");
+    const cursorColor = readCssVar("--wave-cursor", "rgba(233,213,255,0.42)");
+    const playheadColor = readCssVar("--wave-playhead", "#f3e8ff");
     const playheadGlow = readCssVar(
       "--wave-playhead-glow",
-      "rgba(249, 115, 22, 0.42)"
+      "rgba(139, 92, 246, 0.55)"
     );
 
     const rulerH = 22;
@@ -192,6 +193,22 @@ export default function WaveformTimeline({
     playedGrad.addColorStop(0, playedEnd);
     playedGrad.addColorStop(0.5, playedMid);
     playedGrad.addColorStop(1, playedStart);
+
+    // 0. Architectural square backdrop grid inside waveform
+    ctx.strokeStyle = gridColor;
+    ctx.lineWidth = 1;
+    for (let gx = 32; gx < w; gx += 32) {
+      ctx.beginPath();
+      ctx.moveTo(gx + 0.5, 0);
+      ctx.lineTo(gx + 0.5, waveH);
+      ctx.stroke();
+    }
+    for (let gy = 24; gy < waveH; gy += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy + 0.5);
+      ctx.lineTo(w, gy + 0.5);
+      ctx.stroke();
+    }
 
     // 1. Center axis line
     ctx.strokeStyle = axisColor;
@@ -212,16 +229,16 @@ export default function WaveformTimeline({
       if (isCurrent) {
         ctx.fillStyle =
           theme === "light"
-            ? "rgba(217, 119, 6, 0.09)"
-            : "rgba(245, 158, 11, 0.11)";
+            ? "rgba(124, 58, 237, 0.08)"
+            : "rgba(139, 92, 246, 0.14)";
         ctx.fillRect(sx, 0, segW, waveH);
       }
 
       ctx.fillStyle = isCurrent
-        ? playheadColor
+        ? playedMid
         : theme === "light"
-          ? "rgba(100, 116, 139, 0.35)"
-          : "rgba(148, 163, 184, 0.25)";
+          ? "rgba(109, 40, 217, 0.25)"
+          : "rgba(167, 139, 250, 0.28)";
       ctx.fillRect(sx, waveH - 3, 1.5, 3);
     }
 
