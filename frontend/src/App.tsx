@@ -14,8 +14,10 @@ import TranscriptEditor from "./components/TranscriptEditor";
 import UploadAndRecord, { CaptureInputMode } from "./components/UploadAndRecord";
 
 export type ThemeMode = "dark" | "light";
+type ActiveView = "studio" | "library" | "capture";
+type LibraryCategory = "all" | "multi" | "en" | "fil" | "ceb" | "video";
 
-function shortLangTag(job: JobSummary): string {
+export function shortLangTag(job: JobSummary): string {
   const raw = job.detected_language || job.language;
   if (raw === "ceb/en/fil" || raw === "multilingual") return "MULTI";
   if (raw.startsWith("ceb")) return "CEB";
@@ -37,7 +39,7 @@ function getInitialTheme(): ThemeMode {
 
 function BrandStarIcon() {
   return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
         d="M12 2.5L14.3 9.7L21.5 12L14.3 14.3L12 21.5L9.7 14.3L2.5 12L9.7 9.7L12 2.5Z"
         stroke="currentColor"
@@ -50,6 +52,15 @@ function BrandStarIcon() {
   );
 }
 
+const LIBRARY_CATEGORIES: { id: LibraryCategory; label: string }[] = [
+  { id: "all", label: "All sessions" },
+  { id: "multi", label: "Multilingual" },
+  { id: "en", label: "English" },
+  { id: "fil", label: "Filipino" },
+  { id: "ceb", label: "Cebuano" },
+  { id: "video", label: "Video" },
+];
+
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [buzzAvailable, setBuzzAvailable] = useState(true);
@@ -57,12 +68,12 @@ export default function App() {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<JobDetail | null>(null);
-  const [showCapture, setShowCapture] = useState(false);
+  const [activeView, setActiveView] = useState<ActiveView>("studio");
   const [captureInitialMode, setCaptureInitialMode] =
     useState<CaptureInputMode>("upload");
-  const [playingJobId, setPlayingJobId] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sessionQuery, setSessionQuery] = useState("");
+  const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryCategory, setLibraryCategory] =
+    useState<LibraryCategory>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -132,28 +143,22 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [hasActiveJobs, selectedJobId, refreshJobs, refreshSelected]);
 
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDrawerOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawerOpen]);
-
   function openCapture(mode: CaptureInputMode = "upload") {
     setCaptureInitialMode(mode);
-    setShowCapture(true);
-    setPlayingJobId(null);
-    setDrawerOpen(false);
+    setActiveView("capture");
+  }
+
+  function openSession(jobId: string) {
+    setSelectedJobId(jobId);
+    setActiveView("studio");
+    setConfirmDeleteId(null);
   }
 
   function handleJobCreated(job: JobDetail) {
     setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)]);
     setSelectedJobId(job.id);
     setSelectedJob(job);
-    setShowCapture(false);
-    setDrawerOpen(false);
+    setActiveView("studio");
   }
 
   function handleSegmentUpdated(updated: TranscriptSegment) {
@@ -173,7 +178,6 @@ export default function App() {
     try {
       await deleteJob(jobId);
       setConfirmDeleteId(null);
-      if (playingJobId === jobId) setPlayingJobId(null);
       setJobs((prev) => {
         const next = prev.filter((j) => j.id !== jobId);
         if (selectedJobId === jobId) {
@@ -186,472 +190,601 @@ export default function App() {
     }
   }
 
-  const filteredJobs = useMemo(() => {
-    const q = sessionQuery.trim().toLowerCase();
-    if (!q) return jobs;
+  const totalLibraryDuration = useMemo(
+    () => jobs.reduce((sum, j) => sum + (j.duration_seconds ?? 0), 0),
+    [jobs]
+  );
+
+  const filteredLibrary = useMemo(() => {
+    const q = libraryQuery.trim().toLowerCase();
     return jobs.filter((job) => {
+      const tag = shortLangTag(job);
+      if (libraryCategory === "multi" && tag !== "MULTI" && tag !== "MIX")
+        return false;
+      if (libraryCategory === "en" && tag !== "EN") return false;
+      if (libraryCategory === "fil" && tag !== "FIL") return false;
+      if (libraryCategory === "ceb" && tag !== "CEB") return false;
+      if (libraryCategory === "video" && job.media_kind !== "video")
+        return false;
+
+      if (!q) return true;
       const title = formatRecordingTitle(job.filename).toLowerCase();
       return (
         title.includes(q) ||
         job.filename.toLowerCase().includes(q) ||
-        shortLangTag(job).toLowerCase().includes(q)
+        tag.toLowerCase().includes(q)
       );
     });
-  }, [jobs, sessionQuery]);
+  }, [jobs, libraryQuery, libraryCategory]);
 
-  const totalLibraryDuration = useMemo(() => {
-    return jobs.reduce((sum, j) => sum + (j.duration_seconds ?? 0), 0);
-  }, [jobs]);
+  const effectiveView: ActiveView =
+    activeView === "studio" && !selectedJob ? "capture" : activeView;
 
-  const showingCapture = showCapture || !selectedJob;
+  const featuredJob = filteredLibrary[0] ?? null;
+  const stackedJobs = filteredLibrary.slice(1, 4);
+  const extraJobs = filteredLibrary.slice(4);
 
   return (
     <div className="app-frame">
-      {/* Compact Mobile Header */}
-      <header className="mobile-topbar">
-        <div className="mobile-topbar-left">
-          <button
-            type="button"
-            className="mobile-menu-btn"
-            aria-label="Open sessions library"
-            aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen((v) => !v)}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-            {jobs.length > 0 && (
-              <span className="mobile-count-dot mono">{jobs.length}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className="brand-btn"
-            onClick={() => {
-              if (selectedJob) setShowCapture(false);
-              setDrawerOpen(false);
-            }}
-          >
-            <span className="brand-emblem">
-              <BrandStarIcon />
-            </span>
-            <span className="brand-title">TranscriptiBuddy</span>
-          </button>
-        </div>
-
-        {showingCapture && selectedJob ? (
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            aria-label="Back to session"
-            onClick={() => {
-              setShowCapture(false);
-              setDrawerOpen(false);
-            }}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-            Back
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn-primary btn-sm"
-            aria-label="New transcription"
-            disabled={showingCapture}
-            onClick={() => openCapture("upload")}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            New
-          </button>
-        )}
-      </header>
-
-      {/* Main Split Architectural App Shell */}
-      <div className="studio-body">
-        {drawerOpen && (
-          <div
-            className="drawer-backdrop"
-            aria-hidden="true"
-            onClick={() => setDrawerOpen(false)}
-          />
-        )}
-
-        <aside className={`sessions-rail ${drawerOpen ? "open" : ""}`}>
-          <div className="rail-brand-bar">
+      {/* Razor-Thin Frosted Twinkle Top Navbar — Zero Sidebar Clutter */}
+      <header className="twinkle-nav">
+        <div className="twinkle-nav-inner">
+          <div className="nav-left">
             <button
               type="button"
               className="brand-btn"
-              onClick={() => {
-                if (selectedJob) setShowCapture(false);
-                setDrawerOpen(false);
-              }}
+              onClick={() =>
+                setActiveView(selectedJob ? "studio" : "capture")
+              }
             >
               <span className="brand-emblem">
                 <BrandStarIcon />
               </span>
-              <div className="brand-text-col">
-                <span className="brand-title">TranscriptiBuddy</span>
-                <span className="brand-sub">/OFFLINE STUDIO</span>
-              </div>
+              <span className="brand-title">TranscriptiBuddy</span>
             </button>
+          </div>
+
+          <nav className="nav-center" aria-label="Primary navigation">
+            {selectedJob && (
+              <button
+                type="button"
+                className={`nav-link ${
+                  effectiveView === "studio" ? "active" : ""
+                }`}
+                onClick={() => setActiveView("studio")}
+              >
+                /Studio
+              </button>
+            )}
+            <button
+              type="button"
+              className={`nav-link ${
+                effectiveView === "library" ? "active" : ""
+              }`}
+              onClick={() => setActiveView("library")}
+            >
+              /Library
+              <span className="nav-link-badge mono">
+                [{String(jobs.length).padStart(2, "0")}]
+              </span>
+              {hasActiveJobs && <span className="led processing" />}
+            </button>
+            <button
+              type="button"
+              className={`nav-link ${
+                effectiveView === "capture" ? "active" : ""
+              }`}
+              onClick={() => openCapture("upload")}
+            >
+              /Capture
+            </button>
+          </nav>
+
+          <div className="nav-right">
+            <div
+              className="offline-dot-pill"
+              title="100% private offline transcription running on local CPU"
+            >
+              <span className="led completed" />
+              <span>
+                Offline{cpuThreads !== null ? ` · ${cpuThreads}T` : ""}
+              </span>
+            </div>
 
             <button
               type="button"
-              className="rail-close-btn"
-              aria-label="Close sessions library"
-              onClick={() => setDrawerOpen(false)}
+              className="icon-square-btn"
+              title={
+                theme === "dark"
+                  ? "Switch to light mode"
+                  : "Switch to dark mode"
+              }
+              aria-label={
+                theme === "dark"
+                  ? "Switch to light mode"
+                  : "Switch to dark mode"
+              }
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+              {theme === "dark" ? (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <circle cx="12" cy="12" r="4" />
+                  <line x1="12" y1="2" x2="12" y2="4" />
+                  <line x1="12" y1="20" x2="12" y2="22" />
+                  <line x1="4.93" y1="4.93" x2="6.34" y2="6.34" />
+                  <line x1="17.66" y1="17.66" x2="19.07" y2="19.07" />
+                  <line x1="2" y1="12" x2="4" y2="12" />
+                  <line x1="20" y1="12" x2="22" y2="12" />
+                  <line x1="6.34" y1="17.66" x2="4.93" y2="19.07" />
+                  <line x1="19.07" y1="4.93" x2="17.66" y2="6.34" />
+                </svg>
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
             </button>
-          </div>
 
-          <div className="rail-cta-wrap">
-            {showingCapture && selectedJob ? (
+            {effectiveView === "capture" && selectedJob ? (
               <button
                 type="button"
-                className="btn-secondary rail-new-btn"
-                onClick={() => {
-                  setShowCapture(false);
-                  setDrawerOpen(false);
-                }}
+                className="btn-secondary btn-sm"
+                aria-label="Back to studio"
+                onClick={() => setActiveView("studio")}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <polyline points="15 18 9 12 15 6" />
                 </svg>
-                Back to Session
+                <span className="nav-cta-text">Studio</span>
               </button>
             ) : (
               <button
                 type="button"
-                className="btn-primary rail-new-btn"
-                disabled={showingCapture}
+                className="btn-primary btn-sm"
+                aria-label="New transcription"
+                disabled={effectiveView === "capture"}
                 onClick={() => openCapture("upload")}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
                   <line x1="12" y1="5" x2="12" y2="19" />
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
-                New Transcription
+                <span className="nav-cta-text">New Session</span>
               </button>
             )}
           </div>
+        </div>
+      </header>
 
-          {/* Shared-Border Studio Overview Strip */}
-          <div className="rail-stats-grid" aria-label="Library overview">
-            <div className="rail-stat-tile">
-              <span className="rail-stat-val mono">
-                {String(jobs.length).padStart(2, "0")}
-              </span>
-              <span className="rail-stat-lbl">
-                {jobs.length === 1 ? "Recording" : "Recordings"}
-              </span>
-            </div>
-            <div className="rail-stat-tile">
-              <span className="rail-stat-val mono">
-                {formatTime(totalLibraryDuration)}
-              </span>
-              <span className="rail-stat-lbl">Total Audio</span>
-            </div>
+      {/* Main Full-Bleed Workspace */}
+      <main className="studio-main">
+        {error && (
+          <div className="stage-alert" role="alert">
+            <span>{error}</span>
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => setError(null)}
+            >
+              Dismiss
+            </button>
           </div>
+        )}
 
-          <div className="rail-section-head">
-            <span className="rail-title-group">Library</span>
-            <span className="rail-index">
-              [{String(jobs.length).padStart(2, "0")}]
-            </span>
-          </div>
+        {effectiveView === "capture" && (
+          <UploadAndRecord
+            key={captureInitialMode}
+            initialMode={captureInitialMode}
+            buzzAvailable={buzzAvailable}
+            onJobCreated={handleJobCreated}
+            onCancel={selectedJob ? () => setActiveView("studio") : undefined}
+          />
+        )}
 
-          {jobs.length >= 3 && (
-            <div className="rail-search-wrap">
-              <div className="rail-search">
-                <svg
-                  className="rail-search-icon"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <circle cx="11" cy="11" r="8" />
-                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                <input
-                  type="search"
-                  className="rail-search-input"
-                  placeholder="Filter library..."
-                  value={sessionQuery}
-                  onChange={(e) => setSessionQuery(e.target.value)}
-                />
+        {effectiveView === "studio" && selectedJob && (
+          <TranscriptEditor
+            job={selectedJob}
+            jobs={jobs}
+            theme={theme}
+            onSelectJob={openSession}
+            onOpenLibrary={() => setActiveView("library")}
+            onSegmentUpdated={handleSegmentUpdated}
+          />
+        )}
+
+        {effectiveView === "library" && (
+          <div className="page-wrap">
+            <section className="section-block" aria-label="Recordings library">
+              <div className="section-rule">
+                <span>Recordings Archive</span>
+                <span className="section-index">
+                  [{String(jobs.length).padStart(2, "0")} SESSIONS ·{" "}
+                  {formatTime(totalLibraryDuration)} AUDIO]
+                </span>
               </div>
-            </div>
-          )}
 
-          <div className="rail-scroll">
-            {jobs.length === 0 ? (
-              <div className="rail-empty">
-                No recordings yet. Upload audio or video, or capture from your mic to begin.
-              </div>
-            ) : filteredJobs.length === 0 ? (
-              <div className="rail-empty">
-                No sessions matching &ldquo;{sessionQuery}&rdquo;.
-              </div>
-            ) : (
-              <ul className="session-list">
-                {filteredJobs.map((job) => {
-                  const isSelected = !showingCapture && selectedJobId === job.id;
-                  const isPlayingNow = isSelected && playingJobId === job.id;
-                  const isConfirming = confirmDeleteId === job.id;
-                  const isActiveWork =
-                    job.status === "queued" || job.status === "processing";
+              <div className="library-hub-head">
+                <h1 className="doc-title">
+                  <span>Your Transcription</span>{" "}
+                  <span className="doc-title-muted">Library</span>
+                </h1>
 
-                  return (
-                    <li
-                      key={job.id}
-                      className={`session-row ${isSelected ? "selected" : ""}`}
+                <div className="cue-search-wrap">
+                  <svg
+                    className="cue-search-icon"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  <input
+                    type="text"
+                    className="cue-search-input"
+                    placeholder="Search recordings..."
+                    value={libraryQuery}
+                    onChange={(e) => setLibraryQuery(e.target.value)}
+                  />
+                  {libraryQuery && (
+                    <button
+                      type="button"
+                      className="cue-search-clear"
+                      aria-label="Clear library search"
+                      onClick={() => setLibraryQuery("")}
                     >
-                      {isConfirming ? (
-                        <div className="session-confirm-bar">
-                          <span className="session-confirm-text">
-                            Delete session?
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Category Filter Bar (Twinkle Blog Hub Style) */}
+              <div className="category-bar" role="group" aria-label="Filter by category">
+                <span className="category-label">Browse by type:</span>
+                {LIBRARY_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`cat-pill ${
+                      libraryCategory === cat.id ? "active" : ""
+                    }`}
+                    onClick={() => setLibraryCategory(cat.id)}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              {jobs.length === 0 ? (
+                <div className="empty-state">
+                  <p style={{ margin: "0 0 1rem" }}>
+                    No recordings in your library yet.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => openCapture("upload")}
+                  >
+                    + New Transcription
+                  </button>
+                </div>
+              ) : filteredLibrary.length === 0 ? (
+                <div className="empty-state">
+                  No recordings match your current filter.
+                </div>
+              ) : (
+                <>
+                  {/* Asymmetric Featured Hero + Stacked List */}
+                  <div
+                    className={`library-hero-grid ${
+                      stackedJobs.length === 0 ? "single-col" : ""
+                    }`}
+                  >
+                    {featuredJob && (
+                      <article className="featured-session-card">
+                        <svg
+                          className="featured-orbital-art"
+                          viewBox="0 0 200 200"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <circle
+                            cx="100"
+                            cy="100"
+                            r="84"
+                            stroke="currentColor"
+                            strokeWidth="1.2"
+                            strokeDasharray="4 6"
+                          />
+                          <path
+                            d="M100 18L116 84L182 100L116 116L100 182L84 116L18 100L84 84L100 18Z"
+                            stroke="currentColor"
+                            strokeWidth="2.5"
+                            fill="rgba(221, 214, 254, 0.1)"
+                          />
+                        </svg>
+
+                        <div className="featured-top-meta">
+                          <span className="featured-kicker">
+                            <span className={`led ${featuredJob.status}`} />
+                            {featuredJob.id === selectedJobId
+                              ? "Active Session"
+                              : "Latest Session"}
                           </span>
-                          <div className="session-confirm-actions">
-                            <button
-                              type="button"
-                              className="btn-danger-sm"
-                              onClick={() => handleConfirmDelete(job.id)}
-                            >
-                              Delete
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-ghost btn-sm"
-                              style={{
-                                padding: "0.24rem 0.5rem",
-                                fontSize: "0.72rem",
-                              }}
-                              onClick={() => setConfirmDeleteId(null)}
-                            >
-                              Cancel
-                            </button>
+                          <span className="hub-tag accent">
+                            {shortLangTag(featuredJob)}
+                          </span>
+                        </div>
+
+                        <div className="featured-main">
+                          <h2
+                            className="featured-title"
+                            title={featuredJob.filename}
+                          >
+                            {formatRecordingTitle(featuredJob.filename)}
+                          </h2>
+                          <p className="featured-sub mono">
+                            {featuredJob.filename}
+                          </p>
+                          {(featuredJob.status === "queued" ||
+                            featuredJob.status === "processing") && (
+                            <div className="mini-progress-bar">
+                              <span
+                                style={{
+                                  width: `${Math.max(
+                                    6,
+                                    Math.min(100, featuredJob.progress)
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="featured-foot">
+                          <div className="featured-chips">
+                            <span className="hub-tag">
+                              {featuredJob.media_kind}
+                            </span>
+                            {featuredJob.duration_seconds !== null && (
+                              <span className="hub-tag">
+                                {formatTime(featuredJob.duration_seconds)}
+                              </span>
+                            )}
+                            {featuredJob.segment_count !== undefined &&
+                              featuredJob.status === "completed" && (
+                                <span className="hub-tag">
+                                  {featuredJob.segment_count}{" "}
+                                  {featuredJob.segment_count === 1
+                                    ? "cue"
+                                    : "cues"}
+                                </span>
+                              )}
+                          </div>
+
+                          <div className="library-row-actions">
+                            {confirmDeleteId === featuredJob.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-danger-sm"
+                                  onClick={() =>
+                                    handleConfirmDelete(featuredJob.id)
+                                  }
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-sm"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-sm"
+                                  title="Delete session"
+                                  onClick={() =>
+                                    setConfirmDeleteId(featuredJob.id)
+                                  }
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-primary btn-sm"
+                                  onClick={() => openSession(featuredJob.id)}
+                                >
+                                  Open in Studio
+                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                                    <line x1="5" y1="12" x2="19" y2="12" />
+                                    <polyline points="12 5 19 12 12 19" />
+                                  </svg>
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="session-select"
-                            onClick={() => {
-                              setSelectedJobId(job.id);
-                              setShowCapture(false);
-                              setDrawerOpen(false);
-                              setConfirmDeleteId(null);
-                            }}
-                          >
-                            <div className="session-row-top">
-                              <span
-                                className="media-icon-badge"
-                                aria-hidden="true"
-                              >
-                                {isPlayingNow ? (
-                                  <span className="eq-bars">
-                                    <span />
-                                    <span />
-                                    <span />
-                                  </span>
-                                ) : job.media_kind === "video" ? (
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <polygon points="23 7 16 12 23 17 23 7" />
-                                    <rect x="1" y="5" width="15" height="14" rx="2" />
-                                  </svg>
-                                ) : (
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-                                    <path d="M2 10v3" />
-                                    <path d="M6 6v11" />
-                                    <path d="M10 3v18" />
-                                    <path d="M14 8v7" />
-                                    <path d="M18 5v13" />
-                                    <path d="M22 10v3" />
-                                  </svg>
-                                )}
-                              </span>
-                              <span
-                                className="session-row-name"
+                      </article>
+                    )}
+
+                    {stackedJobs.length > 0 && (
+                      <div className="library-stack">
+                        {stackedJobs.map((job) => (
+                          <article key={job.id} className="library-row-card">
+                            <button
+                              type="button"
+                              className="library-row-main"
+                              onClick={() => openSession(job.id)}
+                            >
+                              <h3
+                                className="library-row-title"
                                 title={job.filename}
                               >
                                 {formatRecordingTitle(job.filename)}
-                              </span>
-                            </div>
-
-                            <div className="session-row-meta mono">
-                              <span className={`led ${job.status}`} />
-                              <span>
-                                {job.status === "processing"
-                                  ? `${Math.round(job.progress)}%`
-                                  : job.status === "queued"
-                                    ? "QUEUED"
+                              </h3>
+                              <div className="library-row-meta mono">
+                                <span className={`led ${job.status}`} />
+                                <span>
+                                  {job.status === "processing"
+                                    ? `${Math.round(job.progress)}%`
                                     : job.duration_seconds !== null
                                       ? formatTime(job.duration_seconds)
                                       : job.status.toUpperCase()}
+                                </span>
+                                {job.segment_count !== undefined &&
+                                  job.status === "completed" && (
+                                    <span>
+                                      · {job.segment_count}{" "}
+                                      {job.segment_count === 1 ? "cue" : "cues"}
+                                    </span>
+                                  )}
+                                <span className="hub-tag accent">
+                                  {shortLangTag(job)}
+                                </span>
+                              </div>
+                              {(job.status === "queued" ||
+                                job.status === "processing") && (
+                                <div className="mini-progress-bar">
+                                  <span
+                                    style={{
+                                      width: `${Math.max(
+                                        6,
+                                        Math.min(100, job.progress)
+                                      )}%`,
+                                    }}
+                                  />
+                                </div>
+                              )}
+                            </button>
+
+                            <div className="library-row-actions">
+                              {confirmDeleteId === job.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn-danger-sm"
+                                    onClick={() => handleConfirmDelete(job.id)}
+                                  >
+                                    Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-ghost btn-sm"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="icon-square-btn"
+                                  title="Delete session"
+                                  aria-label={`Delete ${job.filename}`}
+                                  onClick={() => setConfirmDeleteId(job.id)}
+                                >
+                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                    <polyline points="3 6 5 6 21 6" />
+                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                    <path d="M10 11v6" />
+                                    <path d="M14 11v6" />
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Additional Sessions in 3-Column Shared-Border Grid */}
+                  {extraJobs.length > 0 && (
+                    <div className="library-extra-grid">
+                      {extraJobs.map((job) => (
+                        <article key={job.id} className="library-grid-tile">
+                          <button
+                            type="button"
+                            className="library-row-main"
+                            onClick={() => openSession(job.id)}
+                          >
+                            <h3
+                              className="library-row-title"
+                              title={job.filename}
+                            >
+                              {formatRecordingTitle(job.filename)}
+                            </h3>
+                            <div className="library-row-meta mono">
+                              <span className={`led ${job.status}`} />
+                              <span>
+                                {job.duration_seconds !== null
+                                  ? formatTime(job.duration_seconds)
+                                  : job.status.toUpperCase()}
                               </span>
-                              {job.segment_count !== undefined &&
-                                job.status === "completed" && (
-                                  <span>
-                                    · {job.segment_count}{" "}
-                                    {job.segment_count === 1 ? "cue" : "cues"}
-                                  </span>
-                                )}
-                              <span className="row-lang-tag">
+                              <span className="hub-tag accent">
                                 {shortLangTag(job)}
                               </span>
                             </div>
-
-                            {isActiveWork && (
-                              <div className="session-mini-progress">
-                                <span
-                                  style={{
-                                    width: `${Math.max(
-                                      6,
-                                      Math.min(100, job.progress)
-                                    )}%`,
-                                  }}
-                                />
-                              </div>
+                          </button>
+                          <div className="library-row-actions">
+                            {confirmDeleteId === job.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-danger-sm"
+                                  onClick={() => handleConfirmDelete(job.id)}
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-sm"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-secondary btn-sm"
+                                  onClick={() => openSession(job.id)}
+                                >
+                                  Open
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-sm"
+                                  onClick={() => setConfirmDeleteId(job.id)}
+                                >
+                                  Delete
+                                </button>
+                              </>
                             )}
-                          </button>
-
-                          <button
-                            type="button"
-                            className="session-del-btn"
-                            title="Delete session"
-                            aria-label={`Delete ${job.filename}`}
-                            onClick={() => setConfirmDeleteId(job.id)}
-                          >
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <polyline points="3 6 5 6 21 6" />
-                              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                              <path d="M10 11v6" />
-                              <path d="M14 11v6" />
-                            </svg>
-                          </button>
-                        </>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            {/* Quick Capture Tile */}
-            {!showingCapture && (
-              <div className="rail-quick-card">
-                <div className="rail-quick-head">
-                  <span>Quick Capture</span>
-                  <span>[+]</span>
-                </div>
-                <div className="rail-quick-sub">
-                  Drop media or record directly with 100% private local models.
-                </div>
-                <div className="rail-quick-actions">
-                  <button
-                    type="button"
-                    className="rail-quick-btn"
-                    onClick={() => openCapture("upload")}
-                  >
-                    /Upload
-                  </button>
-                  <button
-                    type="button"
-                    className="rail-quick-btn"
-                    onClick={() => openCapture("record-audio")}
-                  >
-                    /Mic
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="rail-footer">
-            <div
-              className="local-status-card"
-              title="All transcription models run locally on this machine"
-            >
-              <div className="local-status-left">
-                <span className="led completed" />
-                <span>Local CPU · Offline</span>
-              </div>
-              {cpuThreads !== null && (
-                <span className="local-status-meta mono">[{cpuThreads}T]</span>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
-            </div>
-
-            <div className="theme-segmented" role="group" aria-label="Theme">
-              <button
-                type="button"
-                className={`theme-seg-btn ${theme === "dark" ? "active" : ""}`}
-                aria-pressed={theme === "dark"}
-                onClick={() => setTheme("dark")}
-              >
-                Dark
-              </button>
-              <button
-                type="button"
-                className={`theme-seg-btn ${theme === "light" ? "active" : ""}`}
-                aria-pressed={theme === "light"}
-                onClick={() => setTheme("light")}
-              >
-                Light
-              </button>
-            </div>
+            </section>
           </div>
-        </aside>
-
-        <main className="studio-stage">
-          {error && (
-            <div className="stage-alert" role="alert">
-              <span>{error}</span>
-              <button
-                type="button"
-                className="btn-ghost btn-sm"
-                onClick={() => setError(null)}
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          {showingCapture ? (
-            <UploadAndRecord
-              key={captureInitialMode}
-              initialMode={captureInitialMode}
-              buzzAvailable={buzzAvailable}
-              onJobCreated={handleJobCreated}
-              onCancel={selectedJob ? () => setShowCapture(false) : undefined}
-            />
-          ) : (
-            <TranscriptEditor
-              job={selectedJob}
-              theme={theme}
-              onPlayingChange={(playing) =>
-                setPlayingJobId(playing ? selectedJob.id : null)
-              }
-              onSegmentUpdated={handleSegmentUpdated}
-            />
-          )}
-        </main>
-      </div>
+        )}
+      </main>
     </div>
   );
 }

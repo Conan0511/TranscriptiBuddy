@@ -366,8 +366,7 @@ export default function UploadAndRecord({
   const activeLangMeta = LANGUAGE_OPTIONS.find((o) => o.value === language);
 
   return (
-    <div className="intake-container">
-      <div className="intake-shell">
+    <div className="intake-shell">
         <div className="section-rule">
           <span>New Transcription · Capture Source</span>
           <span className="section-index">[01/02]</span>
@@ -698,7 +697,6 @@ export default function UploadAndRecord({
             </div>
           )}
         </form>
-      </div>
     </div>
   );
 }

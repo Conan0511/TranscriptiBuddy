@@ -4,17 +4,20 @@ import {
   formatRecordingTitle,
   formatTime,
   JobDetail,
+  JobSummary,
   mediaUrl,
   TranscriptSegment,
   updateSegment,
 } from "../api";
-import type { ThemeMode } from "../App";
+import { shortLangTag, ThemeMode } from "../App";
 import WaveformTimeline from "./WaveformTimeline";
 
 interface Props {
   job: JobDetail;
+  jobs: JobSummary[];
   theme: ThemeMode;
-  onPlayingChange?: (playing: boolean) => void;
+  onSelectJob: (jobId: string) => void;
+  onOpenLibrary: () => void;
   onSegmentUpdated: (segment: TranscriptSegment) => void;
 }
 
@@ -109,12 +112,15 @@ function highlightMatch(text: string, query: string): ReactNode {
 
 export default function TranscriptEditor({
   job,
+  jobs,
   theme,
-  onPlayingChange,
+  onSelectJob,
+  onOpenLibrary,
   onSegmentUpdated,
 }: Props) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const exportWrapRef = useRef<HTMLDivElement | null>(null);
+  const switcherWrapRef = useRef<HTMLDivElement | null>(null);
   const activeCueRef = useRef<HTMLElement | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -134,6 +140,7 @@ export default function TranscriptEditor({
   const [copiedAll, setCopiedAll] = useState(false);
   const [copiedCueId, setCopiedCueId] = useState<number | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
 
   useEffect(() => {
@@ -148,17 +155,22 @@ export default function TranscriptEditor({
     setEditError(null);
     setSearchQuery("");
     setExportOpen(false);
+    setSwitcherOpen(false);
   }, [job.id]);
 
   useEffect(() => {
-    onPlayingChange?.(isPlaying);
-  }, [isPlaying, onPlayingChange]);
-
-  useEffect(() => {
-    return () => {
-      onPlayingChange?.(false);
+    if (!switcherOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        switcherWrapRef.current &&
+        !switcherWrapRef.current.contains(e.target as Node)
+      ) {
+        setSwitcherOpen(false);
+      }
     };
-  }, [onPlayingChange]);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [switcherOpen]);
 
   useEffect(() => {
     if (job.duration_seconds && !mediaDuration) {
@@ -393,19 +405,91 @@ export default function TranscriptEditor({
   const langHero = languageHeroMeta(job.detected_language || job.language);
   const engineLabel = shortEngineLabel(job.model);
   const src = mediaUrl(job.id);
+  const currentIdx = jobs.findIndex((j) => j.id === job.id);
 
   return (
-    <div className="workbench-scroll">
-      <div className="workbench-container" key={job.id}>
-        {/* [01/03] Session Overview & Architectural Bento Metrics */}
-        <section className="section-block" aria-label="Session overview">
-          <div className="section-rule">
+    <div className="page-wrap" key={job.id}>
+      {/* [01/03] Session Overview & Architectural Bento Metrics */}
+      <section className="section-block" aria-label="Session overview">
+        <div className="section-rule">
+          <div className="section-rule-left">
             <span>
               {job.media_kind === "video" ? "Video Session" : "Audio Session"}
               {editedCount > 0 ? ` · ${editedCount} Edited` : ""}
             </span>
-            <span className="section-index">[01/03]</span>
+
+            {jobs.length > 1 && (
+              <div className="switcher-wrap" ref={switcherWrapRef}>
+                <button
+                  type="button"
+                  className="switcher-trigger"
+                  aria-haspopup="listbox"
+                  aria-expanded={switcherOpen}
+                  onClick={() => setSwitcherOpen((v) => !v)}
+                >
+                  <span>
+                    Switch [{currentIdx >= 0 ? currentIdx + 1 : 1}/{jobs.length}]
+                  </span>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+
+                {switcherOpen && (
+                  <div className="switcher-popover" role="listbox" aria-label="Switch recording">
+                    <div className="switcher-pop-head">
+                      <span>Recent Recordings</span>
+                      <button
+                        type="button"
+                        className="switcher-pop-link"
+                        onClick={() => {
+                          setSwitcherOpen(false);
+                          onOpenLibrary();
+                        }}
+                      >
+                        View all →
+                      </button>
+                    </div>
+                    <div className="switcher-list">
+                      {jobs.map((item) => {
+                        const isCurr = item.id === job.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isCurr}
+                            className={`switcher-item ${isCurr ? "active" : ""}`}
+                            onClick={() => {
+                              setSwitcherOpen(false);
+                              onSelectJob(item.id);
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div className="switcher-item-title">
+                                {formatRecordingTitle(item.filename)}
+                              </div>
+                              <div className="switcher-item-meta mono">
+                                <span className={`led ${item.status}`} />
+                                <span>
+                                  {item.duration_seconds !== null
+                                    ? formatTime(item.duration_seconds)
+                                    : item.status.toUpperCase()}
+                                </span>
+                                <span>· {shortLangTag(item)}</span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+          <span className="section-index">[01/03]</span>
+        </div>
 
           <header className="doc-header">
             <div className="doc-header-main">
@@ -1136,7 +1220,6 @@ export default function TranscriptEditor({
             )}
           </section>
         )}
-      </div>
     </div>
   );
 }
