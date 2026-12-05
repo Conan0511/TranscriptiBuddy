@@ -12,7 +12,6 @@ interface Props {
 
 interface LanguageOption {
   value: LanguageCode;
-  code: string;
   label: string;
   tag: string;
   desc: string;
@@ -23,53 +22,47 @@ interface LanguageOption {
 const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     value: "multilingual",
-    code: "MULTI",
     label: "Multilingual",
     tag: "Recommended",
-    desc: "Cebuano, English & Filipino with automatic code-switching",
-    engine: "BuzzASR whisper-large-v3 INT8",
+    desc: "Cebuano, English & Filipino with automatic switching",
+    engine: "BuzzASR whisper-large-v3",
     needsBuzz: true,
   },
   {
     value: "en",
-    code: "EN",
     label: "English",
     tag: "High Accuracy",
     desc: "Clean English interviews, lectures, and voice notes",
-    engine: "faster-whisper large-v3-turbo INT8",
+    engine: "faster-whisper large-v3-turbo",
   },
   {
     value: "tl",
-    code: "FIL",
     label: "Filipino / Tagalog",
     tag: "High Accuracy",
     desc: "Natural Filipino and Tagalog speech recognition",
-    engine: "faster-whisper large-v3-turbo INT8",
+    engine: "faster-whisper large-v3-turbo",
   },
   {
     value: "auto",
-    code: "MIX",
     label: "Mixed EN + Filipino",
     tag: "Taglish",
-    desc: "Per-window code-switching between English and Tagalog",
-    engine: "faster-whisper large-v3-turbo INT8",
+    desc: "Code-switching between English and Tagalog",
+    engine: "faster-whisper large-v3-turbo",
   },
   {
     value: "ceb_accurate",
-    code: "CEB",
     label: "Cebuano / Bisaya",
     tag: "High Accuracy",
     desc: "Fine-tuned Whisper Large model for Cebuano speech",
-    engine: "BuzzASR whisper-large-v3 INT8",
+    engine: "BuzzASR whisper-large-v3",
     needsBuzz: true,
   },
   {
     value: "ceb_fast",
-    code: "FAST",
     label: "Cebuano / Bisaya",
     tag: "Fast Draft",
-    desc: "Quick ONNX CTC pass with Cebuano + English lexicon",
-    engine: "omniASR-CTC-1B INT8",
+    desc: "Fast ONNX CTC pass with Cebuano + English lexicon",
+    engine: "omniASR-CTC-1B",
   },
 ];
 
@@ -219,7 +212,7 @@ export default function UploadAndRecord({
           ctx.fillStyle = "#2F244D";
         }
         ctx.beginPath();
-        ctx.roundRect(x, midY - barH / 2, barW, barH, 1.5);
+        ctx.roundRect(x, midY - barH / 2, barW, barH, barW / 2);
         ctx.fill();
       }
     };
@@ -367,336 +360,314 @@ export default function UploadAndRecord({
 
   return (
     <div className="intake-shell">
-        <div className="section-rule">
-          <span>New Transcription · Capture Source</span>
-          <span className="section-index">[01/02]</span>
+      <div className="intake-head">
+        <div>
+          <h1 className="intake-title">New recording</h1>
+          <p className="intake-desc">
+            Upload an audio or video file, or record straight from your
+            microphone or camera. Everything stays 100% offline.
+          </p>
+        </div>
+        {onCancel && (
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            disabled={isRecording || submitting}
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+
+      <form onSubmit={handleSubmit} className="intake-form">
+        <div className="mode-switch" role="tablist" aria-label="Capture source">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "upload"}
+            className={`mode-btn ${mode === "upload" ? "active" : ""}`}
+            disabled={isRecording || submitting}
+            onClick={() => handleModeSwitch("upload")}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            Upload File
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "record-audio"}
+            className={`mode-btn ${mode === "record-audio" ? "active" : ""}`}
+            disabled={isRecording || submitting}
+            onClick={() => handleModeSwitch("record-audio")}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10a7 7 0 0 0 14 0" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+            Record Mic
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "record-video"}
+            className={`mode-btn ${mode === "record-video" ? "active" : ""}`}
+            disabled={isRecording || submitting}
+            onClick={() => handleModeSwitch("record-video")}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+              <polygon points="23 7 16 12 23 17 23 7" />
+              <rect x="1" y="5" width="15" height="14" rx="2" />
+            </svg>
+            Record Video
+          </button>
         </div>
 
-        <div className="intake-head">
-          <div>
-            <h1 className="intake-title">
-              <span>Import or record</span>{" "}
-              <span className="doc-title-muted">audio &amp; video</span>
-            </h1>
-            <p className="intake-desc">
-              Transcribe interviews, lectures, and voice notes completely offline
-              with synced waveform playback and inline editing.
-            </p>
-          </div>
-          {onCancel && (
-            <button
-              type="button"
-              className="btn-ghost btn-sm"
-              disabled={isRecording || submitting}
-              onClick={onCancel}
-            >
-              Cancel
-            </button>
-          )}
-        </div>
-
-        <form onSubmit={handleSubmit} className="intake-form">
-          <div className="mode-switch" role="tablist" aria-label="Capture source">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "upload"}
-              className={`mode-btn ${mode === "upload" ? "active" : ""}`}
-              disabled={isRecording || submitting}
-              onClick={() => handleModeSwitch("upload")}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              /Upload File
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "record-audio"}
-              className={`mode-btn ${mode === "record-audio" ? "active" : ""}`}
-              disabled={isRecording || submitting}
-              onClick={() => handleModeSwitch("record-audio")}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="9" y="2" width="6" height="12" rx="3" />
-                <path d="M5 10a7 7 0 0 0 14 0" />
-                <line x1="12" y1="19" x2="12" y2="22" />
-              </svg>
-              /Record Mic
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "record-video"}
-              className={`mode-btn ${mode === "record-video" ? "active" : ""}`}
-              disabled={isRecording || submitting}
-              onClick={() => handleModeSwitch("record-video")}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polygon points="23 7 16 12 23 17 23 7" />
-                <rect x="1" y="5" width="15" height="14" rx="2" />
-              </svg>
-              /Record Video
-            </button>
-          </div>
-
-          {mode === "upload" ? (
-            <div
-              className={`studio-dropzone ${dragActive ? "drag-active" : ""} ${
-                selectedFile ? "has-file" : ""
-              }`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragActive(true);
+        {mode === "upload" ? (
+          <div
+            className={`studio-dropzone ${dragActive ? "drag-active" : ""} ${
+              selectedFile ? "has-file" : ""
+            }`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={handleDrop}
+            onClick={() => {
+              if (!selectedFile && !submitting) fileInputRef.current?.click();
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*,video/*"
+              className="sr-only"
+              disabled={submitting}
+              onChange={(e) => {
+                setError(null);
+                stageFile(e.target.files?.[0] ?? null);
               }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={handleDrop}
-              onClick={() => {
-                if (!selectedFile && !submitting) fileInputRef.current?.click();
-              }}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="audio/*,video/*"
-                className="sr-only"
-                disabled={submitting}
-                onChange={(e) => {
-                  setError(null);
-                  stageFile(e.target.files?.[0] ?? null);
-                }}
-              />
+            />
 
-              {!selectedFile ? (
-                <div className="dropzone-body">
-                  <div className="star-node-emblem" aria-hidden="true">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-                      <path
-                        d="M12 2.5L14.3 9.7L21.5 12L14.3 14.3L12 21.5L9.7 14.3L2.5 12L9.7 9.7L12 2.5Z"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinejoin="round"
-                        fill="rgba(167, 139, 250, 0.2)"
-                      />
-                    </svg>
-                  </div>
-                  <p className="dropzone-cta">
-                    Drop an audio or video file here, or{" "}
-                    <span className="link-violet">browse files</span>
-                  </p>
-                  <p className="dropzone-sub mono">
-                    MP3 · WAV · M4A · OGG · MP4 · WEBM · MOV · LONG FILES SUPPORTED
-                  </p>
+            {!selectedFile ? (
+              <div className="dropzone-body">
+                <div className="star-node-emblem" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
                 </div>
-              ) : (
-                <div
-                  className="staged-wrap"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="staged-file">
-                    <div className="staged-left">
-                      <span className="format-badge mono">
-                        {fileExtBadge(selectedFile.name)}
-                      </span>
-                      <div className="staged-meta">
-                        <div className="staged-name">{selectedFile.name}</div>
-                        <div className="staged-size mono">
-                          {formatBytes(selectedFile.size)} · Ready to transcribe
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-ghost btn-sm"
-                      disabled={submitting}
-                      onClick={clearSelected}
-                    >
-                      Replace
-                    </button>
-                  </div>
-
-                  {previewUrl &&
-                    (isVideoFile(selectedFile) ? (
-                      <video
-                        src={previewUrl}
-                        controls
-                        className="review-media"
-                      />
-                    ) : (
-                      <audio
-                        src={previewUrl}
-                        controls
-                        className="review-media"
-                      />
-                    ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="recorder-console">
-              {mode === "record-video" && (
-                <video
-                  ref={liveVideoRef}
-                  className={`live-cam ${isRecording ? "" : "hidden"}`}
-                  playsInline
-                  muted
-                />
-              )}
-
-              {isRecording ? (
-                <div className="recorder-active">
-                  <div className="rec-hud mono">
-                    <span className="rec-pill">
-                      <span className="rec-led" />
-                      REC
-                    </span>
-                    <span className="rec-clock">
-                      {formatTime(recordSeconds)}
-                    </span>
-                  </div>
-                  <canvas ref={canvasRef} className="vu-canvas" />
-                  <button
-                    type="button"
-                    className="btn-stop-rec"
-                    onClick={stopRecording}
-                  >
-                    <span className="stop-square" />
-                    Stop Recording
-                  </button>
-                </div>
-              ) : selectedFile && previewUrl ? (
-                <div className="captured-review">
+                <p className="dropzone-cta">
+                  Drop an audio or video file here, or{" "}
+                  <span className="link-violet">browse files</span>
+                </p>
+                <p className="dropzone-sub">
+                  MP3, WAV, M4A, OGG, MP4, WebM, MOV — long recordings supported
+                </p>
+              </div>
+            ) : (
+              <div
+                className="staged-wrap"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="staged-file">
                   <div className="staged-left">
-                    <span className="format-badge mono">CAPTURED</span>
+                    <span className="format-badge mono">
+                      {fileExtBadge(selectedFile.name)}
+                    </span>
                     <div className="staged-meta">
                       <div className="staged-name">{selectedFile.name}</div>
                       <div className="staged-size mono">
-                        {formatBytes(selectedFile.size)}
+                        {formatBytes(selectedFile.size)} · Ready to transcribe
                       </div>
                     </div>
                   </div>
-                  {mode === "record-video" ? (
-                    <video src={previewUrl} controls className="review-media" />
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    disabled={submitting}
+                    onClick={clearSelected}
+                  >
+                    Replace
+                  </button>
+                </div>
+
+                {previewUrl &&
+                  (isVideoFile(selectedFile) ? (
+                    <video
+                      src={previewUrl}
+                      controls
+                      className="review-media"
+                    />
                   ) : (
-                    <audio src={previewUrl} controls className="review-media" />
-                  )}
-                  <div className="review-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm"
-                      onClick={startRecording}
-                    >
-                      Record Again
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-ghost btn-sm"
-                      onClick={clearSelected}
-                    >
-                      Discard
-                    </button>
+                    <audio
+                      src={previewUrl}
+                      controls
+                      className="review-media"
+                    />
+                  ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="recorder-console">
+            {mode === "record-video" && (
+              <video
+                ref={liveVideoRef}
+                className={`live-cam ${isRecording ? "" : "hidden"}`}
+                playsInline
+                muted
+              />
+            )}
+
+            {isRecording ? (
+              <div className="recorder-active">
+                <div className="rec-hud mono">
+                  <span className="rec-pill">
+                    <span className="rec-led" />
+                    REC
+                  </span>
+                  <span className="rec-clock">
+                    {formatTime(recordSeconds)}
+                  </span>
+                </div>
+                <canvas ref={canvasRef} className="vu-canvas" />
+                <button
+                  type="button"
+                  className="btn-stop-rec"
+                  onClick={stopRecording}
+                >
+                  <span className="stop-square" />
+                  Stop Recording
+                </button>
+              </div>
+            ) : selectedFile && previewUrl ? (
+              <div className="captured-review">
+                <div className="staged-left">
+                  <span className="format-badge mono">CAPTURED</span>
+                  <div className="staged-meta">
+                    <div className="staged-name">{selectedFile.name}</div>
+                    <div className="staged-size mono">
+                      {formatBytes(selectedFile.size)}
+                    </div>
                   </div>
                 </div>
-              ) : (
-                <div className="recorder-standby">
-                  <button
-                    type="button"
-                    className="rec-trigger"
-                    disabled={submitting}
-                    onClick={startRecording}
-                    aria-label="Start recording"
-                  >
-                    <span className="rec-trigger-dot" />
-                  </button>
-                  <p className="dropzone-cta">
-                    {mode === "record-video"
-                      ? "Click to start camera & microphone capture"
-                      : "Click to start microphone capture"}
-                  </p>
-                  <p className="dropzone-sub mono">
-                    16 KHZ SPEECH PIPELINE · 100% PRIVATE ON THIS MACHINE
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="engine-deck">
-            <div className="section-rule">
-              <span>
-                Language &amp; Engine
-                {activeLangMeta ? ` · ${activeLangMeta.engine}` : ""}
-              </span>
-              <span className="section-index">[02/02]</span>
-            </div>
-
-            <div
-              className="engine-grid"
-              role="radiogroup"
-              aria-label="Language and transcription engine"
-            >
-              {LANGUAGE_OPTIONS.map((opt) => {
-                const unavailable = Boolean(opt.needsBuzz && !buzzAvailable);
-                const isSelected = language === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    disabled={submitting || unavailable}
-                    className={`engine-option ${isSelected ? "selected" : ""}`}
-                    onClick={() => setLanguage(opt.value)}
-                  >
-                    <div className="engine-option-top">
-                      <span className="engine-code-grad mono">{opt.code}</span>
-                      <span className="engine-option-tag mono">
-                        {unavailable ? "Not installed" : opt.tag}
-                      </span>
-                    </div>
-                    <span className="engine-option-name">{opt.label}</span>
-                    <span className="engine-option-sub">{opt.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="intake-submit-bar">
-              <span className="intake-engine-summary mono">
-                {selectedFile
-                  ? `READY: ${selectedFile.name}`
-                  : "SELECT OR RECORD A MEDIA FILE TO START"}
-              </span>
-
-              <button
-                type="submit"
-                className="btn-primary btn-transcribe"
-                disabled={!selectedFile || submitting || isRecording}
-              >
-                {submitting ? (
-                  "Queueing..."
+                {mode === "record-video" ? (
+                  <video src={previewUrl} controls className="review-media" />
                 ) : (
-                  <>
-                    Start Transcription
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                      <line x1="5" y1="12" x2="19" y2="12" />
-                      <polyline points="12 5 19 12 12 19" />
-                    </svg>
-                  </>
+                  <audio src={previewUrl} controls className="review-media" />
                 )}
-              </button>
-            </div>
+                <div className="review-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={startRecording}
+                  >
+                    Record Again
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={clearSelected}
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="recorder-standby">
+                <button
+                  type="button"
+                  className="rec-trigger"
+                  disabled={submitting}
+                  onClick={startRecording}
+                  aria-label="Start recording"
+                >
+                  <span className="rec-trigger-dot" />
+                </button>
+                <p className="dropzone-cta">
+                  {mode === "record-video"
+                    ? "Click to start camera & microphone capture"
+                    : "Click to start microphone capture"}
+                </p>
+                <p className="dropzone-sub">
+                  Recorded directly in your browser and transcribed locally
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="engine-deck">
+          <div className="engine-deck-head">
+            <span className="engine-heading">Language &amp; model</span>
+            {activeLangMeta && (
+              <span className="intake-engine-summary mono">
+                {activeLangMeta.engine}
+              </span>
+            )}
           </div>
 
-          {error && (
-            <div className="alert-error" role="alert">
-              {error}
-            </div>
-          )}
-        </form>
+          <div
+            className="engine-grid"
+            role="radiogroup"
+            aria-label="Language and transcription model"
+          >
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const unavailable = Boolean(opt.needsBuzz && !buzzAvailable);
+              const isSelected = language === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  disabled={submitting || unavailable}
+                  className={`engine-option ${isSelected ? "selected" : ""}`}
+                  onClick={() => setLanguage(opt.value)}
+                >
+                  <div className="engine-option-top">
+                    <span className="engine-option-name">{opt.label}</span>
+                    <span className="engine-option-tag">
+                      {unavailable ? "Not installed" : opt.tag}
+                    </span>
+                  </div>
+                  <span className="engine-option-sub">{opt.desc}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="intake-submit-bar">
+            <span className="intake-engine-summary">
+              {selectedFile
+                ? `Ready to transcribe "${selectedFile.name}"`
+                : "Choose or record a file to begin"}
+            </span>
+
+            <button
+              type="submit"
+              className="btn-primary btn-transcribe"
+              disabled={!selectedFile || submitting || isRecording}
+            >
+              {submitting ? "Queueing..." : "Start Transcription"}
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="alert-error" role="alert">
+            {error}
+          </div>
+        )}
+      </form>
     </div>
   );
 }

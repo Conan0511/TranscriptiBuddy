@@ -168,18 +168,17 @@ export default function WaveformTimeline({
 
     const playedStart = readCssVar("--wave-played-start", "#6d28d9");
     const playedMid = readCssVar("--wave-played-mid", "#8b5cf6");
-    const playedEnd = readCssVar("--wave-played-end", "#e9d5ff");
-    const hoverColor = readCssVar("--wave-hover", "#6c5a99");
-    const idleColor = readCssVar("--wave-idle", "#362957");
-    const decodingColor = readCssVar("--wave-decoding", "#221938");
-    const axisColor = readCssVar("--wave-axis", "rgba(167,139,250,0.15)");
-    const gridColor = readCssVar("--wave-grid", "rgba(139,92,246,0.08)");
-    const rulerTextColor = readCssVar("--wave-ruler-text", "#7e759c");
-    const cursorColor = readCssVar("--wave-cursor", "rgba(233,213,255,0.42)");
-    const playheadColor = readCssVar("--wave-playhead", "#f3e8ff");
+    const playedEnd = readCssVar("--wave-played-end", "#ddd6fe");
+    const hoverColor = readCssVar("--wave-hover", "#6c5b99");
+    const idleColor = readCssVar("--wave-idle", "#332752");
+    const decodingColor = readCssVar("--wave-decoding", "#211838");
+    const axisColor = readCssVar("--wave-axis", "rgba(167,139,250,0.11)");
+    const rulerTextColor = readCssVar("--wave-ruler-text", "#726a8f");
+    const cursorColor = readCssVar("--wave-cursor", "rgba(237,233,254,0.36)");
+    const playheadColor = readCssVar("--wave-playhead", "#ede9fe");
     const playheadGlow = readCssVar(
       "--wave-playhead-glow",
-      "rgba(139, 92, 246, 0.55)"
+      "rgba(139, 92, 246, 0.5)"
     );
 
     const rulerH = 22;
@@ -194,23 +193,7 @@ export default function WaveformTimeline({
     playedGrad.addColorStop(0.5, playedMid);
     playedGrad.addColorStop(1, playedStart);
 
-    // 0. Architectural square backdrop grid inside waveform
-    ctx.strokeStyle = gridColor;
-    ctx.lineWidth = 1;
-    for (let gx = 32; gx < w; gx += 32) {
-      ctx.beginPath();
-      ctx.moveTo(gx + 0.5, 0);
-      ctx.lineTo(gx + 0.5, waveH);
-      ctx.stroke();
-    }
-    for (let gy = 24; gy < waveH; gy += 24) {
-      ctx.beginPath();
-      ctx.moveTo(0, gy + 0.5);
-      ctx.lineTo(w, gy + 0.5);
-      ctx.stroke();
-    }
-
-    // 1. Center axis line
+    // 1. Subtle center axis line
     ctx.strokeStyle = axisColor;
     ctx.lineWidth = 1;
     ctx.beginPath();

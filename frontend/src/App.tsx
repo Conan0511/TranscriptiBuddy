@@ -19,12 +19,12 @@ type LibraryCategory = "all" | "multi" | "en" | "fil" | "ceb" | "video";
 
 export function shortLangTag(job: JobSummary): string {
   const raw = job.detected_language || job.language;
-  if (raw === "ceb/en/fil" || raw === "multilingual") return "MULTI";
-  if (raw.startsWith("ceb")) return "CEB";
-  if (raw === "tl") return "FIL";
-  if (raw === "en") return "EN";
-  if (raw === "auto") return "MIX";
-  return raw.toUpperCase().slice(0, 5);
+  if (raw === "ceb/en/fil" || raw === "multilingual") return "Multi";
+  if (raw.startsWith("ceb")) return "Ceb";
+  if (raw === "tl") return "Fil";
+  if (raw === "en") return "En";
+  if (raw === "auto") return "Mix";
+  return raw.slice(0, 5);
 }
 
 function getInitialTheme(): ThemeMode {
@@ -53,7 +53,7 @@ function BrandStarIcon() {
 }
 
 const LIBRARY_CATEGORIES: { id: LibraryCategory; label: string }[] = [
-  { id: "all", label: "All sessions" },
+  { id: "all", label: "All" },
   { id: "multi", label: "Multilingual" },
   { id: "en", label: "English" },
   { id: "fil", label: "Filipino" },
@@ -64,13 +64,13 @@ const LIBRARY_CATEGORIES: { id: LibraryCategory; label: string }[] = [
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [buzzAvailable, setBuzzAvailable] = useState(true);
-  const [cpuThreads, setCpuThreads] = useState<number | null>(null);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<JobDetail | null>(null);
   const [activeView, setActiveView] = useState<ActiveView>("studio");
   const [captureInitialMode, setCaptureInitialMode] =
     useState<CaptureInputMode>("upload");
+  const [playingJobId, setPlayingJobId] = useState<string | null>(null);
   const [libraryQuery, setLibraryQuery] = useState("");
   const [libraryCategory, setLibraryCategory] =
     useState<LibraryCategory>("all");
@@ -81,7 +81,7 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", theme === "light" ? "#f8f7fc" : "#07040f");
+      meta.setAttribute("content", theme === "light" ? "#faf9fd" : "#080511");
     }
     try {
       window.localStorage.setItem("tbuddy-theme", theme);
@@ -116,7 +116,6 @@ export default function App() {
     fetchHealth()
       .then((h) => {
         setBuzzAvailable(Boolean(h.engines.cebuano_accurate.available));
-        if (typeof h.cpu_threads === "number") setCpuThreads(h.cpu_threads);
       })
       .catch(() => {});
     refreshJobs();
@@ -145,6 +144,7 @@ export default function App() {
 
   function openCapture(mode: CaptureInputMode = "upload") {
     setCaptureInitialMode(mode);
+    setPlayingJobId(null);
     setActiveView("capture");
   }
 
@@ -178,6 +178,7 @@ export default function App() {
     try {
       await deleteJob(jobId);
       setConfirmDeleteId(null);
+      if (playingJobId === jobId) setPlayingJobId(null);
       setJobs((prev) => {
         const next = prev.filter((j) => j.id !== jobId);
         if (selectedJobId === jobId) {
@@ -198,12 +199,12 @@ export default function App() {
   const filteredLibrary = useMemo(() => {
     const q = libraryQuery.trim().toLowerCase();
     return jobs.filter((job) => {
-      const tag = shortLangTag(job);
-      if (libraryCategory === "multi" && tag !== "MULTI" && tag !== "MIX")
+      const tag = shortLangTag(job).toLowerCase();
+      if (libraryCategory === "multi" && tag !== "multi" && tag !== "mix")
         return false;
-      if (libraryCategory === "en" && tag !== "EN") return false;
-      if (libraryCategory === "fil" && tag !== "FIL") return false;
-      if (libraryCategory === "ceb" && tag !== "CEB") return false;
+      if (libraryCategory === "en" && tag !== "en") return false;
+      if (libraryCategory === "fil" && tag !== "fil") return false;
+      if (libraryCategory === "ceb" && tag !== "ceb") return false;
       if (libraryCategory === "video" && job.media_kind !== "video")
         return false;
 
@@ -212,7 +213,7 @@ export default function App() {
       return (
         title.includes(q) ||
         job.filename.toLowerCase().includes(q) ||
-        tag.toLowerCase().includes(q)
+        tag.includes(q)
       );
     });
   }, [jobs, libraryQuery, libraryCategory]);
@@ -220,15 +221,11 @@ export default function App() {
   const effectiveView: ActiveView =
     activeView === "studio" && !selectedJob ? "capture" : activeView;
 
-  const featuredJob = filteredLibrary[0] ?? null;
-  const stackedJobs = filteredLibrary.slice(1, 4);
-  const extraJobs = filteredLibrary.slice(4);
-
   return (
     <div className="app-frame">
-      {/* Razor-Thin Frosted Twinkle Top Navbar — Zero Sidebar Clutter */}
-      <header className="twinkle-nav">
-        <div className="twinkle-nav-inner">
+      {/* Clean Unified Top Header */}
+      <header className="top-nav">
+        <div className="top-nav-inner">
           <div className="nav-left">
             <button
               type="button"
@@ -248,52 +245,40 @@ export default function App() {
             {selectedJob && (
               <button
                 type="button"
-                className={`nav-link ${
+                className={`nav-tab ${
                   effectiveView === "studio" ? "active" : ""
                 }`}
                 onClick={() => setActiveView("studio")}
               >
-                /Studio
+                Studio
               </button>
             )}
             <button
               type="button"
-              className={`nav-link ${
+              className={`nav-tab ${
                 effectiveView === "library" ? "active" : ""
               }`}
               onClick={() => setActiveView("library")}
             >
-              /Library
-              <span className="nav-link-badge mono">
-                [{String(jobs.length).padStart(2, "0")}]
-              </span>
+              Library
+              <span className="nav-count mono">{jobs.length}</span>
               {hasActiveJobs && <span className="led processing" />}
             </button>
             <button
               type="button"
-              className={`nav-link ${
+              className={`nav-tab ${
                 effectiveView === "capture" ? "active" : ""
               }`}
               onClick={() => openCapture("upload")}
             >
-              /Capture
+              New
             </button>
           </nav>
 
           <div className="nav-right">
-            <div
-              className="offline-dot-pill"
-              title="100% private offline transcription running on local CPU"
-            >
-              <span className="led completed" />
-              <span>
-                Offline{cpuThreads !== null ? ` · ${cpuThreads}T` : ""}
-              </span>
-            </div>
-
             <button
               type="button"
-              className="icon-square-btn"
+              className="icon-btn"
               title={
                 theme === "dark"
                   ? "Switch to light mode"
@@ -335,13 +320,13 @@ export default function App() {
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <polyline points="15 18 9 12 15 6" />
                 </svg>
-                <span className="nav-cta-text">Studio</span>
+                <span className="nav-cta-text">Back to Studio</span>
               </button>
             ) : (
               <button
                 type="button"
                 className="btn-primary btn-sm"
-                aria-label="New transcription"
+                aria-label="New recording"
                 disabled={effectiveView === "capture"}
                 onClick={() => openCapture("upload")}
               >
@@ -349,14 +334,13 @@ export default function App() {
                   <line x1="12" y1="5" x2="12" y2="19" />
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
-                <span className="nav-cta-text">New Session</span>
+                <span className="nav-cta-text">New Recording</span>
               </button>
             )}
           </div>
         </div>
       </header>
 
-      {/* Main Full-Bleed Workspace */}
       <main className="studio-main">
         {error && (
           <div className="stage-alert" role="alert">
@@ -381,407 +365,335 @@ export default function App() {
           />
         )}
 
+        {/* Studio View: Seamless Floating Rail + Main Stage on ONE Unified Canvas */}
         {effectiveView === "studio" && selectedJob && (
-          <TranscriptEditor
-            job={selectedJob}
-            jobs={jobs}
-            theme={theme}
-            onSelectJob={openSession}
-            onOpenLibrary={() => setActiveView("library")}
-            onSegmentUpdated={handleSegmentUpdated}
-          />
-        )}
-
-        {effectiveView === "library" && (
-          <div className="page-wrap">
-            <section className="section-block" aria-label="Recordings library">
-              <div className="section-rule">
-                <span>Recordings Archive</span>
-                <span className="section-index">
-                  [{String(jobs.length).padStart(2, "0")} SESSIONS ·{" "}
-                  {formatTime(totalLibraryDuration)} AUDIO]
-                </span>
+          <div className="studio-layout">
+            <aside className="integrated-rail" aria-label="Recordings">
+              <div className="rail-heading">
+                <span>Recordings</span>
+                <span className="mono">{jobs.length}</span>
               </div>
 
-              <div className="library-hub-head">
-                <h1 className="doc-title">
-                  <span>Your Transcription</span>{" "}
-                  <span className="doc-title-muted">Library</span>
-                </h1>
+              <ul className="rail-list">
+                {jobs.map((job) => {
+                  const isSelected = job.id === selectedJob.id;
+                  const isPlayingNow = isSelected && playingJobId === job.id;
+                  const isConfirming = confirmDeleteId === job.id;
+                  const isActiveWork =
+                    job.status === "queued" || job.status === "processing";
 
-                <div className="cue-search-wrap">
-                  <svg
-                    className="cue-search-icon"
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
-                  <input
-                    type="text"
-                    className="cue-search-input"
-                    placeholder="Search recordings..."
-                    value={libraryQuery}
-                    onChange={(e) => setLibraryQuery(e.target.value)}
-                  />
-                  {libraryQuery && (
-                    <button
-                      type="button"
-                      className="cue-search-clear"
-                      aria-label="Clear library search"
-                      onClick={() => setLibraryQuery("")}
+                  return (
+                    <li
+                      key={job.id}
+                      className={`rail-item ${isSelected ? "selected" : ""}`}
                     >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                        <line x1="18" y1="6" x2="6" y2="18" />
-                        <line x1="6" y1="6" x2="18" y2="18" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Category Filter Bar (Twinkle Blog Hub Style) */}
-              <div className="category-bar" role="group" aria-label="Filter by category">
-                <span className="category-label">Browse by type:</span>
-                {LIBRARY_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`cat-pill ${
-                      libraryCategory === cat.id ? "active" : ""
-                    }`}
-                    onClick={() => setLibraryCategory(cat.id)}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              {jobs.length === 0 ? (
-                <div className="empty-state">
-                  <p style={{ margin: "0 0 1rem" }}>
-                    No recordings in your library yet.
-                  </p>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => openCapture("upload")}
-                  >
-                    + New Transcription
-                  </button>
-                </div>
-              ) : filteredLibrary.length === 0 ? (
-                <div className="empty-state">
-                  No recordings match your current filter.
-                </div>
-              ) : (
-                <>
-                  {/* Asymmetric Featured Hero + Stacked List */}
-                  <div
-                    className={`library-hero-grid ${
-                      stackedJobs.length === 0 ? "single-col" : ""
-                    }`}
-                  >
-                    {featuredJob && (
-                      <article className="featured-session-card">
-                        <svg
-                          className="featured-orbital-art"
-                          viewBox="0 0 200 200"
-                          fill="none"
-                          aria-hidden="true"
-                        >
-                          <circle
-                            cx="100"
-                            cy="100"
-                            r="84"
-                            stroke="currentColor"
-                            strokeWidth="1.2"
-                            strokeDasharray="4 6"
-                          />
-                          <path
-                            d="M100 18L116 84L182 100L116 116L100 182L84 116L18 100L84 84L100 18Z"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                            fill="rgba(221, 214, 254, 0.1)"
-                          />
-                        </svg>
-
-                        <div className="featured-top-meta">
-                          <span className="featured-kicker">
-                            <span className={`led ${featuredJob.status}`} />
-                            {featuredJob.id === selectedJobId
-                              ? "Active Session"
-                              : "Latest Session"}
-                          </span>
-                          <span className="hub-tag accent">
-                            {shortLangTag(featuredJob)}
-                          </span>
-                        </div>
-
-                        <div className="featured-main">
-                          <h2
-                            className="featured-title"
-                            title={featuredJob.filename}
-                          >
-                            {formatRecordingTitle(featuredJob.filename)}
-                          </h2>
-                          <p className="featured-sub mono">
-                            {featuredJob.filename}
-                          </p>
-                          {(featuredJob.status === "queued" ||
-                            featuredJob.status === "processing") && (
-                            <div className="mini-progress-bar">
-                              <span
-                                style={{
-                                  width: `${Math.max(
-                                    6,
-                                    Math.min(100, featuredJob.progress)
-                                  )}%`,
-                                }}
-                              />
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="featured-foot">
-                          <div className="featured-chips">
-                            <span className="hub-tag">
-                              {featuredJob.media_kind}
-                            </span>
-                            {featuredJob.duration_seconds !== null && (
-                              <span className="hub-tag">
-                                {formatTime(featuredJob.duration_seconds)}
-                              </span>
-                            )}
-                            {featuredJob.segment_count !== undefined &&
-                              featuredJob.status === "completed" && (
-                                <span className="hub-tag">
-                                  {featuredJob.segment_count}{" "}
-                                  {featuredJob.segment_count === 1
-                                    ? "cue"
-                                    : "cues"}
-                                </span>
-                              )}
-                          </div>
-
-                          <div className="library-row-actions">
-                            {confirmDeleteId === featuredJob.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn-danger-sm"
-                                  onClick={() =>
-                                    handleConfirmDelete(featuredJob.id)
-                                  }
-                                >
-                                  Delete
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-ghost btn-sm"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn-ghost btn-sm"
-                                  title="Delete session"
-                                  onClick={() =>
-                                    setConfirmDeleteId(featuredJob.id)
-                                  }
-                                >
-                                  Delete
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-primary btn-sm"
-                                  onClick={() => openSession(featuredJob.id)}
-                                >
-                                  Open in Studio
-                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                                    <line x1="5" y1="12" x2="19" y2="12" />
-                                    <polyline points="12 5 19 12 12 19" />
-                                  </svg>
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </article>
-                    )}
-
-                    {stackedJobs.length > 0 && (
-                      <div className="library-stack">
-                        {stackedJobs.map((job) => (
-                          <article key={job.id} className="library-row-card">
+                      {isConfirming ? (
+                        <div className="rail-confirm">
+                          <span className="rail-confirm-label">Delete?</span>
+                          <div className="rail-confirm-btns">
                             <button
                               type="button"
-                              className="library-row-main"
-                              onClick={() => openSession(job.id)}
+                              className="btn-danger-sm"
+                              onClick={() => handleConfirmDelete(job.id)}
                             >
-                              <h3
-                                className="library-row-title"
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm"
+                              style={{ padding: "0.24rem 0.48rem", fontSize: "0.72rem" }}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="rail-item-btn"
+                            onClick={() => openSession(job.id)}
+                          >
+                            <div className="rail-item-title-row">
+                              {isPlayingNow ? (
+                                <span
+                                  className="eq-bars"
+                                  style={{ color: "var(--violet-bright)" }}
+                                  aria-hidden="true"
+                                >
+                                  <span />
+                                  <span />
+                                  <span />
+                                </span>
+                              ) : (
+                                <span className={`led ${job.status}`} />
+                              )}
+                              <span
+                                className="rail-item-title"
                                 title={job.filename}
                               >
                                 {formatRecordingTitle(job.filename)}
-                              </h3>
-                              <div className="library-row-meta mono">
-                                <span className={`led ${job.status}`} />
-                                <span>
-                                  {job.status === "processing"
-                                    ? `${Math.round(job.progress)}%`
+                              </span>
+                            </div>
+
+                            <div className="rail-item-meta mono">
+                              <span>
+                                {job.status === "processing"
+                                  ? `${Math.round(job.progress)}%`
+                                  : job.status === "queued"
+                                    ? "Queued"
                                     : job.duration_seconds !== null
                                       ? formatTime(job.duration_seconds)
-                                      : job.status.toUpperCase()}
-                                </span>
-                                {job.segment_count !== undefined &&
-                                  job.status === "completed" && (
-                                    <span>
-                                      · {job.segment_count}{" "}
-                                      {job.segment_count === 1 ? "cue" : "cues"}
-                                    </span>
-                                  )}
-                                <span className="hub-tag accent">
-                                  {shortLangTag(job)}
-                                </span>
-                              </div>
-                              {(job.status === "queued" ||
-                                job.status === "processing") && (
-                                <div className="mini-progress-bar">
-                                  <span
-                                    style={{
-                                      width: `${Math.max(
-                                        6,
-                                        Math.min(100, job.progress)
-                                      )}%`,
-                                    }}
-                                  />
-                                </div>
-                              )}
-                            </button>
-
-                            <div className="library-row-actions">
-                              {confirmDeleteId === job.id ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="btn-danger-sm"
-                                    onClick={() => handleConfirmDelete(job.id)}
-                                  >
-                                    Delete
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn-ghost btn-sm"
-                                    onClick={() => setConfirmDeleteId(null)}
-                                  >
-                                    Cancel
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="icon-square-btn"
-                                  title="Delete session"
-                                  aria-label={`Delete ${job.filename}`}
-                                  onClick={() => setConfirmDeleteId(job.id)}
-                                >
-                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <polyline points="3 6 5 6 21 6" />
-                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                    <path d="M10 11v6" />
-                                    <path d="M14 11v6" />
-                                  </svg>
-                                </button>
-                              )}
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Additional Sessions in 3-Column Shared-Border Grid */}
-                  {extraJobs.length > 0 && (
-                    <div className="library-extra-grid">
-                      {extraJobs.map((job) => (
-                        <article key={job.id} className="library-grid-tile">
-                          <button
-                            type="button"
-                            className="library-row-main"
-                            onClick={() => openSession(job.id)}
-                          >
-                            <h3
-                              className="library-row-title"
-                              title={job.filename}
-                            >
-                              {formatRecordingTitle(job.filename)}
-                            </h3>
-                            <div className="library-row-meta mono">
-                              <span className={`led ${job.status}`} />
-                              <span>
-                                {job.duration_seconds !== null
-                                  ? formatTime(job.duration_seconds)
-                                  : job.status.toUpperCase()}
+                                      : job.status}
                               </span>
-                              <span className="hub-tag accent">
+                              <span className="rail-item-lang">
                                 {shortLangTag(job)}
                               </span>
                             </div>
-                          </button>
-                          <div className="library-row-actions">
-                            {confirmDeleteId === job.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn-danger-sm"
-                                  onClick={() => handleConfirmDelete(job.id)}
-                                >
-                                  Delete
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-ghost btn-sm"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn-secondary btn-sm"
-                                  onClick={() => openSession(job.id)}
-                                >
-                                  Open
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-ghost btn-sm"
-                                  onClick={() => setConfirmDeleteId(job.id)}
-                                >
-                                  Delete
-                                </button>
-                              </>
+
+                            {isActiveWork && (
+                              <div className="mini-progress-bar">
+                                <span
+                                  style={{
+                                    width: `${Math.max(
+                                      6,
+                                      Math.min(100, job.progress)
+                                    )}%`,
+                                  }}
+                                />
+                              </div>
                             )}
-                          </div>
-                        </article>
-                      ))}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="rail-del-btn"
+                            title="Delete recording"
+                            aria-label={`Delete ${job.filename}`}
+                            onClick={() => setConfirmDeleteId(job.id)}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                              <polyline points="3 6 5 6 21 6" />
+                              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                              <path d="M10 11v6" />
+                              <path d="M14 11v6" />
+                            </svg>
+                          </button>
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="rail-footnote">
+                <span className="led completed" />
+                <span>Offline · Local CPU</span>
+              </div>
+            </aside>
+
+            <TranscriptEditor
+              job={selectedJob}
+              theme={theme}
+              onPlayingChange={(playing) =>
+                setPlayingJobId(playing ? selectedJob.id : null)
+              }
+              onSegmentUpdated={handleSegmentUpdated}
+            />
+          </div>
+        )}
+
+        {/* Library View */}
+        {effectiveView === "library" && (
+          <div className="page-wrap">
+            <div className="library-hub-head">
+              <div>
+                <h1 className="doc-title">Library</h1>
+                <p className="library-subtitle">
+                  {jobs.length}{" "}
+                  {jobs.length === 1 ? "recording" : "recordings"} ·{" "}
+                  {formatTime(totalLibraryDuration)} total audio saved locally
+                </p>
+              </div>
+
+              <div className="cue-search-wrap">
+                <svg
+                  className="cue-search-icon"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  type="text"
+                  className="cue-search-input"
+                  placeholder="Search recordings..."
+                  value={libraryQuery}
+                  onChange={(e) => setLibraryQuery(e.target.value)}
+                />
+                {libraryQuery && (
+                  <button
+                    type="button"
+                    className="cue-search-clear"
+                    aria-label="Clear search"
+                    onClick={() => setLibraryQuery("")}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="category-bar" role="group" aria-label="Filter by language or type">
+              {LIBRARY_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className={`cat-pill ${
+                    libraryCategory === cat.id ? "active" : ""
+                  }`}
+                  onClick={() => setLibraryCategory(cat.id)}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            {jobs.length === 0 ? (
+              <div className="empty-state">
+                <p style={{ margin: "0 0 1rem" }}>
+                  No recordings in your library yet.
+                </p>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => openCapture("upload")}
+                >
+                  New Recording
+                </button>
+              </div>
+            ) : filteredLibrary.length === 0 ? (
+              <div className="empty-state">
+                No recordings match your current filter.
+              </div>
+            ) : (
+              <div className="library-grid">
+                {filteredLibrary.map((job, idx) => (
+                  <article
+                    key={job.id}
+                    className={`library-card ${idx === 0 ? "featured" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className="library-card-main"
+                      onClick={() => openSession(job.id)}
+                    >
+                      <div className="library-card-top">
+                        <span className="library-meta-chips">
+                          <span className={`led ${job.status}`} />
+                          <span>
+                            {job.status === "processing"
+                              ? `Transcribing ${Math.round(job.progress)}%`
+                              : job.media_kind === "video"
+                                ? "Video"
+                                : "Audio"}
+                          </span>
+                        </span>
+                        <span className="hub-tag">{shortLangTag(job)}</span>
+                      </div>
+
+                      <h2 className="library-card-title" title={job.filename}>
+                        {formatRecordingTitle(job.filename)}
+                      </h2>
+                      <p className="library-card-sub mono">{job.filename}</p>
+
+                      {(job.status === "queued" ||
+                        job.status === "processing") && (
+                        <div className="mini-progress-bar">
+                          <span
+                            style={{
+                              width: `${Math.max(
+                                6,
+                                Math.min(100, job.progress)
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      )}
+                    </button>
+
+                    <div className="library-card-foot">
+                      <div className="library-meta-chips mono">
+                        {job.duration_seconds !== null && (
+                          <span>{formatTime(job.duration_seconds)}</span>
+                        )}
+                        {job.segment_count !== undefined &&
+                          job.status === "completed" && (
+                            <>
+                              <span className="meta-sep">·</span>
+                              <span>
+                                {job.segment_count}{" "}
+                                {job.segment_count === 1 ? "cue" : "cues"}
+                              </span>
+                            </>
+                          )}
+                      </div>
+
+                      <div className="library-row-actions">
+                        {confirmDeleteId === job.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-danger-sm"
+                              onClick={() => handleConfirmDelete(job.id)}
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm"
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm"
+                              onClick={() => setConfirmDeleteId(job.id)}
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              className={
+                                idx === 0
+                                  ? "btn-primary btn-sm"
+                                  : "btn-secondary btn-sm"
+                              }
+                              onClick={() => openSession(job.id)}
+                            >
+                              Open
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </>
-              )}
-            </section>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
