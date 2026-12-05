@@ -45,10 +45,94 @@ function BrandStarIcon() {
         stroke="currentColor"
         strokeWidth="1.7"
         strokeLinejoin="round"
-        fill="rgba(167, 139, 250, 0.22)"
+        fill="rgba(167, 139, 250, 0.25)"
       />
       <circle cx="12" cy="12" r="1.8" fill="currentColor" />
     </svg>
+  );
+}
+
+function StudioBackdrop() {
+  return (
+    <div className="studio-backdrop" aria-hidden="true">
+      <div className="backdrop-orb backdrop-orb-main" />
+      <div className="backdrop-orb backdrop-orb-right" />
+      <div className="backdrop-orb backdrop-orb-left" />
+      <div className="backdrop-grid" />
+      <svg
+        className="backdrop-traces"
+        viewBox="0 0 1440 760"
+        fill="none"
+        preserveAspectRatio="xMidYMin slice"
+      >
+        <defs>
+          <linearGradient id="tbTraceL" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
+            <stop offset="48%" stopColor="currentColor" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="tbTraceR" x1="100%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
+            <stop offset="52%" stopColor="currentColor" stopOpacity="0.42" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {/* Left stepped architectural light traces */}
+        <path
+          d="M-20 128 H144 V192 H240 V256 H336"
+          stroke="url(#tbTraceL)"
+          strokeWidth="1"
+        />
+        <path
+          d="M48 0 V96 H192 V160 H288"
+          stroke="url(#tbTraceL)"
+          strokeWidth="1"
+          opacity="0.65"
+        />
+        <circle cx="144" cy="128" r="2.2" fill="currentColor" opacity="0.7" />
+        <circle cx="240" cy="192" r="2.2" fill="currentColor" opacity="0.55" />
+        <circle cx="192" cy="96" r="1.8" fill="currentColor" opacity="0.5" />
+
+        {/* Right stepped architectural light traces */}
+        <path
+          d="M1460 112 H1296 V176 H1200 V240 H1104"
+          stroke="url(#tbTraceR)"
+          strokeWidth="1"
+        />
+        <path
+          d="M1392 0 V80 H1248 V144 H1152"
+          stroke="url(#tbTraceR)"
+          strokeWidth="1"
+          opacity="0.7"
+        />
+        <circle cx="1296" cy="112" r="2.2" fill="currentColor" opacity="0.72" />
+        <circle cx="1200" cy="176" r="2.2" fill="currentColor" opacity="0.55" />
+        <circle cx="1248" cy="80" r="1.8" fill="currentColor" opacity="0.55" />
+
+        {/* Subtle horizon orbital arcs behind header */}
+        <ellipse
+          cx="720"
+          cy="-40"
+          rx="540"
+          ry="210"
+          stroke="currentColor"
+          strokeWidth="1"
+          strokeDasharray="3 8"
+          opacity="0.16"
+        />
+        <ellipse
+          cx="720"
+          cy="-40"
+          rx="360"
+          ry="135"
+          stroke="currentColor"
+          strokeWidth="1"
+          opacity="0.12"
+        />
+      </svg>
+      <div className="backdrop-grain" />
+    </div>
   );
 }
 
@@ -223,123 +307,136 @@ export default function App() {
 
   return (
     <div className="app-frame">
-      {/* Clean Unified Top Header */}
-      <header className="top-nav">
-        <div className="top-nav-inner">
-          <div className="nav-left">
-            <button
-              type="button"
-              className="brand-btn"
-              onClick={() =>
-                setActiveView(selectedJob ? "studio" : "capture")
-              }
-            >
-              <span className="brand-emblem">
-                <BrandStarIcon />
-              </span>
-              <span className="brand-title">TranscriptiBuddy</span>
-            </button>
-          </div>
+      <StudioBackdrop />
 
-          <nav className="nav-center" aria-label="Primary navigation">
-            {selectedJob && (
+      {/* Sculptural Floating Glass Header */}
+      <div className="top-nav-shell">
+        <header className="top-nav">
+          <div className="top-nav-inner">
+            <div className="nav-left">
+              <button
+                type="button"
+                className="brand-btn"
+                onClick={() =>
+                  setActiveView(selectedJob ? "studio" : "capture")
+                }
+              >
+                <span className="brand-emblem">
+                  <BrandStarIcon />
+                </span>
+                <span className="brand-title">TranscriptiBuddy</span>
+                <span className="brand-pill mono">STUDIO</span>
+              </button>
+            </div>
+
+            <nav className="nav-center" aria-label="Primary navigation">
+              {selectedJob && (
+                <button
+                  type="button"
+                  className={`nav-tab ${
+                    effectiveView === "studio" ? "active" : ""
+                  }`}
+                  onClick={() => setActiveView("studio")}
+                >
+                  Studio
+                </button>
+              )}
               <button
                 type="button"
                 className={`nav-tab ${
-                  effectiveView === "studio" ? "active" : ""
+                  effectiveView === "library" ? "active" : ""
                 }`}
-                onClick={() => setActiveView("studio")}
+                onClick={() => setActiveView("library")}
               >
-                Studio
+                Library
+                <span className="nav-count mono">{jobs.length}</span>
+                {hasActiveJobs && <span className="led processing" />}
               </button>
-            )}
-            <button
-              type="button"
-              className={`nav-tab ${
-                effectiveView === "library" ? "active" : ""
-              }`}
-              onClick={() => setActiveView("library")}
-            >
-              Library
-              <span className="nav-count mono">{jobs.length}</span>
-              {hasActiveJobs && <span className="led processing" />}
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${
-                effectiveView === "capture" ? "active" : ""
-              }`}
-              onClick={() => openCapture("upload")}
-            >
-              New
-            </button>
-          </nav>
-
-          <div className="nav-right">
-            <button
-              type="button"
-              className="icon-btn"
-              title={
-                theme === "dark"
-                  ? "Switch to light mode"
-                  : "Switch to dark mode"
-              }
-              aria-label={
-                theme === "dark"
-                  ? "Switch to light mode"
-                  : "Switch to dark mode"
-              }
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-            >
-              {theme === "dark" ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-                  <circle cx="12" cy="12" r="4" />
-                  <line x1="12" y1="2" x2="12" y2="4" />
-                  <line x1="12" y1="20" x2="12" y2="22" />
-                  <line x1="4.93" y1="4.93" x2="6.34" y2="6.34" />
-                  <line x1="17.66" y1="17.66" x2="19.07" y2="19.07" />
-                  <line x1="2" y1="12" x2="4" y2="12" />
-                  <line x1="20" y1="12" x2="22" y2="12" />
-                  <line x1="6.34" y1="17.66" x2="4.93" y2="19.07" />
-                  <line x1="19.07" y1="4.93" x2="17.66" y2="6.34" />
-                </svg>
-              ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              )}
-            </button>
-
-            {effectiveView === "capture" && selectedJob ? (
               <button
                 type="button"
-                className="btn-secondary btn-sm"
-                aria-label="Back to studio"
-                onClick={() => setActiveView("studio")}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
-                <span className="nav-cta-text">Back to Studio</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn-primary btn-sm"
-                aria-label="New recording"
-                disabled={effectiveView === "capture"}
+                className={`nav-tab ${
+                  effectiveView === "capture" ? "active" : ""
+                }`}
                 onClick={() => openCapture("upload")}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                <span className="nav-cta-text">New Recording</span>
+                Capture
               </button>
-            )}
+            </nav>
+
+            <div className="nav-right">
+              <div
+                className="nav-status-pill"
+                title="100% offline transcription on your local CPU"
+              >
+                <span className="led completed" />
+                <span>Offline</span>
+              </div>
+
+              <button
+                type="button"
+                className="icon-btn"
+                title={
+                  theme === "dark"
+                    ? "Switch to light mode"
+                    : "Switch to dark mode"
+                }
+                aria-label={
+                  theme === "dark"
+                    ? "Switch to light mode"
+                    : "Switch to dark mode"
+                }
+                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              >
+                {theme === "dark" ? (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <circle cx="12" cy="12" r="4" />
+                    <line x1="12" y1="2" x2="12" y2="4" />
+                    <line x1="12" y1="20" x2="12" y2="22" />
+                    <line x1="4.93" y1="4.93" x2="6.34" y2="6.34" />
+                    <line x1="17.66" y1="17.66" x2="19.07" y2="19.07" />
+                    <line x1="2" y1="12" x2="4" y2="12" />
+                    <line x1="20" y1="12" x2="22" y2="12" />
+                    <line x1="6.34" y1="17.66" x2="4.93" y2="19.07" />
+                    <line x1="19.07" y1="4.93" x2="17.66" y2="6.34" />
+                  </svg>
+                ) : (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                )}
+              </button>
+
+              {effectiveView === "capture" && selectedJob ? (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  aria-label="Back to studio"
+                  onClick={() => setActiveView("studio")}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <polyline points="15 18 9 12 15 6" />
+                  </svg>
+                  <span className="nav-cta-text">Studio</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  aria-label="New recording"
+                  disabled={effectiveView === "capture"}
+                  onClick={() => openCapture("upload")}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span className="nav-cta-text">New Recording</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       <main className="studio-main">
         {error && (
